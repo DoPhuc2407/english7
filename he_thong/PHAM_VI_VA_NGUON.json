@@ -1,0 +1,377 @@
+{
+  "product_name": "English Learning Studio 7 – Dạy trên lớp, học tại nhà",
+  "scope": "English7 CaNam (HKI + HKII)",
+  "phien_ban": "CaNam_HoanChinh_v7_NoSpeakerWord",
+  "units": 12,
+  "reviews": 4,
+  "lessons": 97,
+  "exit_questions": 485,
+  "hk1_lessons": 51,
+  "hk2_lessons": 46,
+  "default_tv_mode": false,
+  "speech": "Device/browser English voices only; no embedded fallback voice",
+  "module_media_data": [
+    {
+      "unit": 13,
+      "lessons": 2,
+      "media_data_sha256": "599c3da81467a036e656a7d420cf1dd4e4a14b86696384305f191a6a230fd1ef"
+    },
+    {
+      "unit": 14,
+      "lessons": 2,
+      "media_data_sha256": "b30fcca7fd7b93f5be5164c528ac4bfead5c4dfdfc0616872b72940fb83343df"
+    },
+    {
+      "unit": 1,
+      "lessons": 7,
+      "media_data_sha256": "36c6ce5dc479fe0ff339159e05122d2b68823dd7d08cb9bbbf6719a78a985d43"
+    },
+    {
+      "unit": 2,
+      "lessons": 7,
+      "media_data_sha256": "fda5f6066463215ae8010df71e432e8aa4238dd376b619c417f0cd7467e7b7ce"
+    },
+    {
+      "unit": 3,
+      "lessons": 7,
+      "media_data_sha256": "c839b65da81d92e80630a82ac2bea2077e5624bd097ecfa5b86c430474e19e83"
+    },
+    {
+      "unit": 4,
+      "lessons": 8,
+      "media_data_sha256": "8feaf3cccbe36d76c303546fe066f32f4e751f7e660ab372f1b7b3efa38404cf"
+    },
+    {
+      "unit": 5,
+      "lessons": 9,
+      "media_data_sha256": "f6ea7b6f4fc74af10aea77a9c2e4b691414110c46487b67197f87e860469c0fe"
+    },
+    {
+      "unit": 6,
+      "lessons": 9,
+      "media_data_sha256": "c229710f2e682d9ef6436249e31e7087adcfc12bdbcc46bc908e43989cfd1c0c"
+    }
+  ],
+  "pham_vi_cap_nhat": "Bản Cả năm v7: chặn hoàn toàn việc đọc từ \"speaker\"/\"loa\" khi bấm chọn đáp án hoặc nghe phát âm, giữ thao tác chọn đáp án mượt mà và chỉ phát âm đúng từ tiếng Anh khi bấm nút loa.",
+  "source_packages": [
+    {
+      "scope": "English7 HKI",
+      "lessons": 51,
+      "exit_questions": 255,
+      "modules": [
+        {
+          "unit": 1,
+          "lessons": 7,
+          "tracks": [
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7"
+          ],
+          "sha256": {
+            "2": "f810e067d91b73e16a8e647a0f36f26a220dd18480e37e51c5f98909e1abf28b",
+            "3": "6e532fcf428af7e0e55b3d145730fe48c6e1b90bbef4cff88bf7d88ea0fb1028",
+            "4": "3a222891902108576a10ea1f895fa86cf9965ac84b4337682c86f4a871f7a751",
+            "5": "7fb955cd20778e7b5c2fbe02546aaa2e72ab13b71ceeee962be56cfb18425767",
+            "6": "3d3749b6fe2b8cec4d5c95a12a3a4756507e8fbf8bc08eb7918c867f16b58ffa",
+            "7": "711df80b7941559442931349efaa845984ec031ab61135d73f8754dba9b29639"
+          }
+        },
+        {
+          "unit": 4,
+          "lessons": 8,
+          "tracks": [
+            "22",
+            "23",
+            "24",
+            "25",
+            "26",
+            "27",
+            "28",
+            "29"
+          ],
+          "sha256": {
+            "22": "80bd4b1031605138fa95033596c62bc30c1726f3bd295593073271abc075c21e",
+            "23": "2f28ce0da8526b23df7a3132a2b27c4763cb5cbfe996db176300c97d12d238e9",
+            "24": "f3f1c46ee2be2774aab64e68c0f0334fa11ca21cafddf92bde9dcb2733de82ee",
+            "25": "61c3e0767c4538dfa19e2fc2ed0fafd7e998b4846c82b3526232243ce33488db",
+            "26": "19d4050181e5707d31974fba4bc1df24e6aac8e8a9e9a519208e1d4dd2f36767",
+            "27": "3ce0f80ac5a8bfedff45ab5557cc6b6dde7a6b619594b9de72df89d7f3e2ee19",
+            "28": "5793fdbbfa37bf2d3400d436b5d4d2c17a80f714a5d20eb304f100c937f92eff",
+            "29": "88c06cc31829bea5c1a0fd6c7e6eca451d23531ea0dae8138ff17ad2564068d5"
+          }
+        },
+        {
+          "unit": 14,
+          "lessons": 2,
+          "tracks": [
+            "44",
+            "45",
+            "46"
+          ],
+          "sha256": {
+            "44": "4afb43777c5ab4a5c29d23172a726a9941035ea9485d4854441cb558111e643a",
+            "45": "eebeedfdcf7d72d5f7578b15d3c2eea4df16d381f60300394b578006fb916b9b",
+            "46": "82649ac5978bb6f39416f1e8b1287a7e9ebff0ed2c9c9fa9646a53545ac9330c"
+          }
+        },
+        {
+          "unit": 2,
+          "lessons": 7,
+          "tracks": [
+            "8",
+            "9",
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "sha256": {
+            "8": "8b0f04e33114a242ee5f43a57216e749b755476a309fef938317e3b8838d822d",
+            "9": "14469cfa265b1d93d92187bfb1b9d992849aa9692955746be61848717cf310fd",
+            "10": "6a39fb3f6f0a9bb282af46c0f42c7f0071336e4894c2e91079805c9ec3f439bc",
+            "11": "83f565178d541dae4c65977800ccd332581f6b66441210c718540baf66e5e25a",
+            "12": "99431199115a5135f010b4bdfa03928fe1fe8ddbc31914cf1f02c45f05579d8c",
+            "13": "fa1dc6d88a1ace83128c8cbbf5bf3cfbbb8c5cca1b18c8574a4c09353df415f4"
+          }
+        },
+        {
+          "unit": 13,
+          "lessons": 2,
+          "tracks": [
+            "20",
+            "21"
+          ],
+          "sha256": {
+            "20": "3b441d56aa2902a149e5b885bb1fbecf7920e07ba3368745c40f1bef8febd0cb",
+            "21": "c69b1cfe9f837dd7f22b6da4df748520eaa5a0bdfa137a451ca88e241bb04686"
+          }
+        },
+        {
+          "unit": 6,
+          "lessons": 9,
+          "tracks": [
+            "38",
+            "39",
+            "40",
+            "41",
+            "42",
+            "43"
+          ],
+          "sha256": {
+            "38": "f883852936d19b3b00aeaba8b23e7aae81b08804659a696775dca9859f983b38",
+            "39": "e42c55cd0e853bf441ebad6f4347f24e84db8c0e51198d54071c0da7e09f305d",
+            "40": "9d3349b610de695439bbf7b74ef6e4aa57b990662b82d29509bb9e389c21ce7c",
+            "41": "e1890b1eae16ee3eddc059618176a211bb5576e734861f8389e58a4f14e6f286",
+            "42": "3fa3dc409958d7403e4e4a693510549c6b461141f4063e52f7b8b52781707b2d",
+            "43": "7374c1dd2d13c137075b0c1053b51bf9871df2b475df76f86a3eb825541b672b"
+          }
+        },
+        {
+          "unit": 3,
+          "lessons": 7,
+          "tracks": [
+            "14",
+            "15",
+            "16",
+            "17",
+            "18",
+            "19"
+          ],
+          "sha256": {
+            "14": "aada651d130efcaa50699b29ea2b3110d7653836e1a2793d21cdb772a06d4c0b",
+            "15": "e1ed06f78bbd11650ae2488a0b355d763fbefc6a14e0c3f9db48632aba7463bd",
+            "16": "cd90dd0146cb1e2f6635b02248c3158a3abe8688ddd32ea792b29ec1b425d903",
+            "17": "f8bede97bbaf3fbde348eb0d90b575f69acf223a8053271fd425d1e8601ccb80",
+            "18": "d6993953412be2b5d17ee62ae28504d409bffd44d2111f5370073663d9165b15",
+            "19": "8a52d3800cec212f95e18fa6df7d7cff359e9d57beaefa0d74201c9cdb1431fb"
+          }
+        },
+        {
+          "unit": 5,
+          "lessons": 9,
+          "tracks": [
+            "30",
+            "31",
+            "32",
+            "33",
+            "34",
+            "35",
+            "36",
+            "37"
+          ],
+          "sha256": {
+            "30": "845bf99ddd82719b12d30b795c78a6800ce11f5f1e136ef182cf13277ed018ea",
+            "31": "3b99d9a3dd1ce2a517fab5c9adf20d44ed416b9e85448e25e05b4aaed37eafab",
+            "32": "bceddacd34b32332d51851dcb595b244de2585b3115c650b4a5d70c93e257fcd",
+            "33": "d8b8c1c87a590485a99130a7e136ec6586a300dc9f5169a2c8f9b46a45bd4584",
+            "34": "09305ce9d0c2e1ec4278e7c5aa4ad57d0f2bf71ab09aa706bf058f3d5d010140",
+            "35": "55de6c7dd507eff7d3f30322c58b6f9f506a8cbdccd2f0e489b288e209ae5468",
+            "36": "4ee11acdbb5e802846c724c08cd97b9ec4ba244729d8697982e893efb1edab8b",
+            "37": "d03594476298c12f28444b8f4c5218095cf27a5564cd5b5e0c72c39aeb52e7ab"
+          }
+        }
+      ],
+      "layout_standard": "Unit 3 approved · shared for all8 modules"
+    },
+    {
+      "scope": "English7 HKII",
+      "lessons": 46,
+      "exit_questions": 230,
+      "modules": [
+        {
+          "unit": 7,
+          "lessons": 7,
+          "tracks": [
+            "47",
+            "48",
+            "49",
+            "50",
+            "51",
+            "52",
+            "53"
+          ],
+          "sha256": {
+            "47": "a5ba7740bf51d5c06b0619b869f8c867b8ce94c3d94ee55c8bb6857f03633436",
+            "48": "24e022670c1dca642038504efeae5c9a223bd62c8793462225876867b8bf956b",
+            "49": "af83f76dca0ef94687141c7aa2d1cf53cca6cbbff5e33ebd6f00abac83a161b6",
+            "50": "71ad837db21d0b546cd5f9020918a3c9d769f4fd20a6c6883f07ebf64efc1695",
+            "51": "be88e5f96213ee6bbfb38430ae8eb4436d28fae50e3a24498fd61daa8783f6a8",
+            "52": "94ba32ed11be56690a2c936b56afe5a7ac35ebf6b94241e91b86f0f85fb8639f",
+            "53": "ca6847db2d64c1daaf7af402e8cc5b029ebce26e6a6c8f37e0009d7d20b22ab5"
+          }
+        },
+        {
+          "unit": 8,
+          "lessons": 7,
+          "tracks": [
+            "54",
+            "55",
+            "56",
+            "57",
+            "58",
+            "59",
+            "60"
+          ],
+          "sha256": {
+            "54": "ffa8672b1e028a0f4b9c7ab510f598335d11238038d62a51857427d1e1bc3006",
+            "55": "123a43b2c9aaec606f313d3733850961600eb9cbd8203e63e4e46e0979167c7f",
+            "56": "91193fae08e6e73bda22d8ed25e14d24a260f850c28b52fe38f2e7c605e1d966",
+            "57": "9187673ce795fa7f66d3f649c72401c1e7fbf9838c1c4f8f9882a4d1cb4a209d",
+            "58": "6260c0e33434423413dd8e4e3fcb21c326233e3657adb67dc9802a34118c0e3f",
+            "59": "31f1536a6056b1866199f35e3869525fe7c44a53616118eb2247cb393997ed78",
+            "60": "334bdf0c25231bfeea2499417451748549b882c7b57ccc870c84a96f47a732b7"
+          }
+        },
+        {
+          "unit": 9,
+          "lessons": 7,
+          "tracks": [
+            "61",
+            "62",
+            "63",
+            "64",
+            "65",
+            "66",
+            "67"
+          ],
+          "sha256": {
+            "61": "462785e68cded2f0bcda308dec7c731d3e7fe14049a83ac244876cec94aed60a",
+            "62": "89a908715a22af1ec34f38d1a24e0cc9a3eb4421cd953d9ecb67e022729f0acb",
+            "63": "8f8cf7951f663af8f07195f169a8a2f0640ed01ef53474bac98ec8d61ff0bee0",
+            "64": "4ef2c79319f300fa47cfb36cf8ad1d01913223cba3d0358bf535904e7ed9c4ec",
+            "65": "317e9efec15c97928b92791eeeacc12eb3fc2dc28e71c31e064707616851e52c",
+            "66": "b1347543275acade9cb7b5d88b4ecdec05cec2dade019b3562fa39583c6f48cd",
+            "67": "35736f892e88d3b31699f2d4baacaf1aca222b06a47bd67ae1201ea6a07dff84"
+          }
+        },
+        {
+          "unit": 15,
+          "lessons": 2,
+          "tracks": [
+            "68"
+          ],
+          "sha256": {
+            "68": "46c892cd5b6a068c69886e63229c630b3403628715c712a1e783dd33d32f9305"
+          }
+        },
+        {
+          "unit": 10,
+          "lessons": 7,
+          "tracks": [
+            "69",
+            "70",
+            "71",
+            "72",
+            "73",
+            "74"
+          ],
+          "sha256": {
+            "69": "3cfcd32ea8c551cd97cb3bc41e2b6066526a0b89f39c28bd80ffd9b6a51fcb51",
+            "70": "b828debb9dc22c7b24087f7078d19cd953a95ae0b1b32a0ab792aa986dfdedeb",
+            "71": "c2b133e2ed596c3c814cfb3c57aa86020c4de3db5ecdf471b4dbf6dceecba41d",
+            "72": "cd8d3351a084f37dd9dc9e335c2fbe034956bb34b7d200896b9f4b19d6c9a24a",
+            "73": "cfc327b52fce0571d24a6e08dfa2df4a88ab1290d44ff01e15c57d0c73f1e6d8",
+            "74": "f11505bdafba98f140ed6f1a7fb6133f26b7633bffd45952d8ed158a4464bc11"
+          }
+        },
+        {
+          "unit": 11,
+          "lessons": 7,
+          "tracks": [
+            "75",
+            "76",
+            "77",
+            "78",
+            "79",
+            "80",
+            "81"
+          ],
+          "sha256": {
+            "75": "affa6583bfba5da3cc6cfd6108ae73fcda0f932bc8cf30022b85138560da34c7",
+            "76": "eb74a61c40dd52ac10b5c0ccb5997955c9e1ab7aeeea294f136ac679058b31c5",
+            "77": "e1bb6098f263cfc980868fe592dd17dd5e5db5bd6b68cc504a212b5cf05efbde",
+            "78": "dbbe385594f2585b424ed721ae5b88b81562abb677641c8a06271e6b89fc7fad",
+            "79": "decb51ebbc0d8fb28695202f10d318e494ab4d6a3a38052b4f3e65de7cd143c0",
+            "80": "ef9c230ee71c8a454958fdb998ddb997998cd68372be01cd8072d08cbdc6e109",
+            "81": "d5ac154e65a59f7e84881e2021f1b9b158eab7d34f7a2da61fc2dc0af1708c21"
+          }
+        },
+        {
+          "unit": 12,
+          "lessons": 7,
+          "tracks": [
+            "82",
+            "83",
+            "84",
+            "85",
+            "86",
+            "87"
+          ],
+          "sha256": {
+            "82": "15bdc48dce69784c8511319ea3bd4215f91b35920ea4c93fc9827a336415ed47",
+            "83": "490e105f09b4f400f8c38ef83d4e60a70226f5b1bd9007cb6c317b03b5a4b981",
+            "84": "a84bb28801ab7b3de62b401bc0cf73492aa07e42ca21c96149710df981bfd480",
+            "85": "697f7e8a74fde3e2bdd277efc097b735a16e68803098b573443168617950828c",
+            "86": "5f2225daf66e519a8b5ae968a612b253b85bd9c677c72a76ea3debd6a3e9aa85",
+            "87": "4cf95eb1f7b9d8a4f0e83477943ef17680db081f46b36c11bb5285516f9e9453"
+          }
+        },
+        {
+          "unit": 16,
+          "lessons": 2,
+          "tracks": [
+            "88",
+            "89"
+          ],
+          "sha256": {
+            "88": "41d25435f5aece487823dfb20ec08d792fd8743283464b444ac9bb8eadf553fb",
+            "89": "555dcd37c8c51ce53440ca0c9b488c155a82be3e9983aea26943bc684ef94f33"
+          }
+        }
+      ]
+    }
+  ]
+}
