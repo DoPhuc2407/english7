@@ -1,7 +1,7 @@
 {
   "product_name": "English Learning Studio 7 – Dạy trên lớp, học tại nhà",
   "scope": "English7 CaNam (HKI + HKII)",
-  "phien_ban": "CaNam_HoanChinh_v8_ClassRosters",
+  "phien_ban": "CaNam_HoanChinh_v9_DeleteClassSupport",
   "units": 12,
   "reviews": 4,
   "lessons": 97,
@@ -52,7 +52,7 @@
       "media_data_sha256": "c229710f2e682d9ef6436249e31e7087adcfc12bdbcc46bc908e43989cfd1c0c"
     }
   ],
-  "pham_vi_cap_nhat": "Bản Cả năm v8: hỗ trợ lưu và quay gọi tên học sinh riêng biệt theo từng lớp (chọn lớp có sẵn, thêm lớp mới, dán danh sách từ Excel/Zalo/sổ điểm cho từng lớp, đếm sĩ số và giữ lịch sử lượt gọi riêng cho từng lớp).",
+  "pham_vi_cap_nhat": "Bản Cả năm v9: bổ sung nút xóa lớp (🗑 Xóa lớp) trực tiếp trong cửa sổ Gọi tên ngẫu nhiên để xóa lớp không dùng nữa và tự chuyển sang lớp kế tiếp.",
   "source_packages": [
     {
       "scope": "English7 HKI",

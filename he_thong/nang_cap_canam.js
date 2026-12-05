@@ -1089,6 +1089,25 @@ function saveAllClassRosters(map){
   try{localStorage.setItem(ROSTERS_BY_CLASS_KEY,JSON.stringify(map));}catch{}
 }
 
+function removeClassFromMainStore(cls){
+  try{
+    const raw=localStorage.getItem(CLASSES_KEY);
+    if(raw){
+      const d=JSON.parse(raw);
+      if(d&&Array.isArray(d.list)){
+        d.list=d.list.filter(item=>String(item?.name||item||'').trim()!==cls);
+        if(!d.list.length){
+          d.list=[{name:'7A1',unit:1,lesson:1,note:''}];
+        }
+        if(d.active===cls){
+          d.active=String(d.list[0]?.name||d.list[0]||'7A1').trim();
+        }
+        localStorage.setItem(CLASSES_KEY,JSON.stringify(d));
+      }
+    }
+  }catch{}
+}
+
 function getCurrentPickerClass(){
   const classes=getPickerClassOptions();
   try{
@@ -1123,6 +1142,14 @@ function setRosterForClass(cls,text){
   saveAllClassRosters(map);
 }
 
+function deleteRosterForClass(cls){
+  const map=loadAllClassRosters();
+  delete map[cls];
+  saveAllClassRosters(map);
+  pickedByClass.delete(cls);
+  removeClassFromMainStore(cls);
+}
+
 function getPickedSetForClass(cls){
   if(!pickedByClass.has(cls))pickedByClass.set(cls,new Set());
   return pickedByClass.get(cls);
@@ -1130,7 +1157,7 @@ function getPickedSetForClass(cls){
 
 function togglePickerPop(){
   if(pickerPop){pickerPop.remove();pickerPop=null;return;}
-  const classes=getPickerClassOptions();
+  let classes=getPickerClassOptions();
   let curClass=getCurrentPickerClass();
   const savedText=getRosterForClass(curClass);
 
@@ -1142,10 +1169,11 @@ function togglePickerPop(){
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
       <label for="els-pk-class" style="font-size:12.5px;font-weight:700;color:#187e78">Lớp:</label>
-      <select id="els-pk-class" style="flex:1;min-width:110px;padding:5px 8px;border-radius:8px;border:1px solid #b9cbc4;font-weight:700;font-size:13px;background:#fff;color:#1b2d29">
+      <select id="els-pk-class" style="flex:1;min-width:105px;padding:5px 8px;border-radius:8px;border:1px solid #b9cbc4;font-weight:700;font-size:13px;background:#fff;color:#1b2d29">
         ${classes.map(c=>`<option value="${c.replace(/"/g,'&quot;')}"${c===curClass?' selected':''}>Lớp ${c}</option>`).join('')}
       </select>
       <button id="els-pk-add-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px" title="Thêm tên lớp mới">+ Lớp</button>
+      <button id="els-pk-del-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px;color:#991b1b;border-color:#fecaca;background:#fef2f2" title="Xóa lớp đang chọn">🗑 Xóa lớp</button>
     </div>
     <div id="els-pk-stage" class="els-picker-stage">Bấm Quay để chọn (Lớp ${curClass})</div>
     <div style="display:flex;gap:8px;margin-bottom:8px">
@@ -1171,6 +1199,19 @@ function togglePickerPop(){
   const sumEl=pickerPop.querySelector('#els-pk-sum');
   const cntEl=pickerPop.querySelector('#els-pk-count');
   const noDup=pickerPop.querySelector('#els-pk-nodup');
+
+  function rebuildSelect(targetClass){
+    classes=getPickerClassOptions();
+    if(targetClass&&!classes.includes(targetClass)){
+      classes.unshift(targetClass);
+    }
+    curClass=targetClass&&classes.includes(targetClass)?targetClass:(classes[0]||'7A1');
+    clsSel.innerHTML=classes.map(c=>`<option value="${c.replace(/"/g,'&quot;')}"${c===curClass?' selected':''}>Lớp ${c}</option>`).join('');
+    setCurrentPickerClass(curClass);
+    ta.value=getRosterForClass(curClass);
+    stage.textContent=`Bấm Quay để chọn (Lớp ${curClass})`;
+    updateCount();
+  }
 
   function updateCount(){
     const list=ta.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
@@ -1205,6 +1246,19 @@ function togglePickerPop(){
     setRosterForClass(clean, getRosterForClass(clean));
     switchClass(clean);
     window.ELS_TOAST(`Đã chuyển sang danh sách lớp ${clean}!`,'ok',2200);
+  };
+
+  pickerPop.querySelector('#els-pk-del-cls').onclick=()=>{
+    const target=clsSel.value||curClass;
+    if(!target)return;
+    const ok=window.confirm(`Xóa lớp "${target}" cùng danh sách tên học sinh của lớp này?`);
+    if(!ok)return;
+    deleteRosterForClass(target);
+    const nextList=getPickerClassOptions();
+    const nextCls=nextList[0]||'7A1';
+    setRosterForClass(nextCls, getRosterForClass(nextCls));
+    rebuildSelect(nextCls);
+    window.ELS_TOAST(`Đã xóa lớp ${target} và chuyển sang lớp ${nextCls}!`,'info',2600);
   };
 
   pickerPop.querySelector('#els-pk-clear-sample').onclick=()=>{
