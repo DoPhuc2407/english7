@@ -1,7 +1,7 @@
 {
   "product_name": "English Learning Studio 7 – Dạy trên lớp, học tại nhà",
   "scope": "English7 CaNam (HKI + HKII)",
-  "phien_ban": "CaNam_HoanChinh_v7_NoSpeakerWord",
+  "phien_ban": "CaNam_HoanChinh_v8_ClassRosters",
   "units": 12,
   "reviews": 4,
   "lessons": 97,
@@ -52,7 +52,7 @@
       "media_data_sha256": "c229710f2e682d9ef6436249e31e7087adcfc12bdbcc46bc908e43989cfd1c0c"
     }
   ],
-  "pham_vi_cap_nhat": "Bản Cả năm v7: chặn hoàn toàn việc đọc từ \"speaker\"/\"loa\" khi bấm chọn đáp án hoặc nghe phát âm, giữ thao tác chọn đáp án mượt mà và chỉ phát âm đúng từ tiếng Anh khi bấm nút loa.",
+  "pham_vi_cap_nhat": "Bản Cả năm v8: hỗ trợ lưu và quay gọi tên học sinh riêng biệt theo từng lớp (chọn lớp có sẵn, thêm lớp mới, dán danh sách từ Excel/Zalo/sổ điểm cho từng lớp, đếm sĩ số và giữ lịch sử lượt gọi riêng cho từng lớp).",
   "source_packages": [
     {
       "scope": "English7 HKI",

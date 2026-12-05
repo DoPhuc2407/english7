@@ -1036,47 +1036,212 @@ window.ELS_ENHANCE_HOME=()=>{
 };
 window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
 
-/* ========== 12. VÒNG QUAY GỌI TÊN NGẪU NHIÊN (GIÁO VIÊN) ========== */
-const ROSTER_KEY='els7-canam-student-roster-v1';
-let pickerPop=null,pickedHistory=new Set();
+/* ========== 12. VÒNG QUAY GỌI TÊN NGẪU NHIÊN THEO TỪNG LỚP (GIÁO VIÊN) ========== */
+const ROSTERS_BY_CLASS_KEY='els7-canam-rosters-by-class-v2';
+const LEGACY_ROSTER_KEY='els7-canam-student-roster-v1';
+const PICKER_ACTIVE_CLASS_KEY='els7-canam-picker-class-v2';
+const DEFAULT_SAMPLE_ROSTER='Nguyễn Minh Anh\nTrần Gia Bảo\nLê Hoàng Khang\nPhạm Ngọc Linh\nVõ Tuấn Kiệt';
+let pickerPop=null;
+const pickedByClass=new Map();
+
+function getPickerClassOptions(){
+  const names=[];
+  try{
+    const raw=localStorage.getItem(CLASSES_KEY);
+    if(raw){
+      const d=JSON.parse(raw);
+      if(d&&Array.isArray(d.list)){
+        d.list.forEach(item=>{
+          const n=String(item?.name||item||'').trim();
+          if(n&&!names.includes(n))names.push(n);
+        });
+      }
+    }
+  }catch{}
+  try{
+    const map=loadAllClassRosters();
+    Object.keys(map).forEach(k=>{
+      const n=String(k||'').trim();
+      if(n&&!names.includes(n))names.push(n);
+    });
+  }catch{}
+  if(!names.length)names.push('7A1','7A2','7A3');
+  return names;
+}
+
+function loadAllClassRosters(){
+  try{
+    const raw=localStorage.getItem(ROSTERS_BY_CLASS_KEY);
+    if(raw){
+      const obj=JSON.parse(raw);
+      if(obj&&typeof obj==='object')return obj;
+    }
+  }catch{}
+  const legacy=localStorage.getItem(LEGACY_ROSTER_KEY);
+  const initMap={};
+  if(legacy&&legacy.trim()){
+    initMap['7A1']=legacy;
+  }
+  return initMap;
+}
+
+function saveAllClassRosters(map){
+  try{localStorage.setItem(ROSTERS_BY_CLASS_KEY,JSON.stringify(map));}catch{}
+}
+
+function getCurrentPickerClass(){
+  const classes=getPickerClassOptions();
+  try{
+    const saved=localStorage.getItem(PICKER_ACTIVE_CLASS_KEY);
+    if(saved&&classes.includes(saved))return saved;
+  }catch{}
+  try{
+    const raw=localStorage.getItem(CLASSES_KEY);
+    if(raw){
+      const d=JSON.parse(raw);
+      if(d?.active&&classes.includes(d.active))return d.active;
+    }
+  }catch{}
+  return classes[0]||'7A1';
+}
+
+function setCurrentPickerClass(cls){
+  try{localStorage.setItem(PICKER_ACTIVE_CLASS_KEY,cls);}catch{}
+}
+
+function getRosterForClass(cls){
+  const map=loadAllClassRosters();
+  if(Object.prototype.hasOwnProperty.call(map,cls)){
+    return String(map[cls]||'');
+  }
+  return DEFAULT_SAMPLE_ROSTER;
+}
+
+function setRosterForClass(cls,text){
+  const map=loadAllClassRosters();
+  map[cls]=String(text||'');
+  saveAllClassRosters(map);
+}
+
+function getPickedSetForClass(cls){
+  if(!pickedByClass.has(cls))pickedByClass.set(cls,new Set());
+  return pickedByClass.get(cls);
+}
 
 function togglePickerPop(){
   if(pickerPop){pickerPop.remove();pickerPop=null;return;}
-  const savedText=localStorage.getItem(ROSTER_KEY)||'Nguyễn Minh Anh\nTrần Gia Bảo\nLê Hoàng Khang\nPhạm Ngọc Linh\nVõ Tuấn Kiệt';
+  const classes=getPickerClassOptions();
+  let curClass=getCurrentPickerClass();
+  const savedText=getRosterForClass(curClass);
+
   pickerPop=D.createElement('div');
   pickerPop.className='els-picker-pop';
-  pickerPop.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;font-weight:750;font-size:14px">
+  pickerPop.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;font-weight:750;font-size:14px;margin-bottom:8px">
       <span>🎲 Gọi tên ngẫu nhiên</span>
       <button id="els-pk-x" style="border:none;background:none;font-size:18px;cursor:pointer">×</button>
     </div>
-    <div id="els-pk-stage" class="els-picker-stage">Bấm Quay để chọn</div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+      <label for="els-pk-class" style="font-size:12.5px;font-weight:700;color:#187e78">Lớp:</label>
+      <select id="els-pk-class" style="flex:1;min-width:110px;padding:5px 8px;border-radius:8px;border:1px solid #b9cbc4;font-weight:700;font-size:13px;background:#fff;color:#1b2d29">
+        ${classes.map(c=>`<option value="${c.replace(/"/g,'&quot;')}"${c===curClass?' selected':''}>Lớp ${c}</option>`).join('')}
+      </select>
+      <button id="els-pk-add-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px" title="Thêm tên lớp mới">+ Lớp</button>
+    </div>
+    <div id="els-pk-stage" class="els-picker-stage">Bấm Quay để chọn (Lớp ${curClass})</div>
     <div style="display:flex;gap:8px;margin-bottom:8px">
       <button id="els-pk-spin" class="els-v2-btn primary" style="flex:1;justify-content:center">🎲 Quay chọn HS</button>
-      <button id="els-pk-reset" class="els-v2-btn" title="Đặt lại danh sách chưa gọi">↺</button>
+      <button id="els-pk-reset" class="els-v2-btn" title="Đặt lại danh sách chưa gọi của lớp này">↺</button>
     </div>
     <label style="font-size:12px;display:flex;align-items:center;gap:6px;color:#4f635e;margin-bottom:6px">
       <input id="els-pk-nodup" type="checkbox" checked> Không gọi trùng học sinh đã gọi trong lượt
     </label>
-    <details>
-      <summary style="font-size:13px;cursor:pointer;font-weight:700;color:#187e78">Danh sách lớp (mỗi dòng 1 tên)</summary>
+    <details open>
+      <summary id="els-pk-sum" style="font-size:13px;cursor:pointer;font-weight:700;color:#187e78">Danh sách lớp ${curClass} (mỗi dòng 1 tên)</summary>
       <textarea id="els-pk-list">${savedText.replace(/</g,'&lt;')}</textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:6px;flex-wrap:wrap">
+        <span id="els-pk-count" style="font-size:11.5px;color:#5a6965"></span>
+        <button id="els-pk-clear-sample" type="button" style="border:none;background:none;color:#187e78;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline">Xóa tên mẫu / Nhập mới</button>
+      </div>
     </details>`;
   D.body.appendChild(pickerPop);
 
+  const clsSel=pickerPop.querySelector('#els-pk-class');
   const stage=pickerPop.querySelector('#els-pk-stage');
   const ta=pickerPop.querySelector('#els-pk-list');
+  const sumEl=pickerPop.querySelector('#els-pk-sum');
+  const cntEl=pickerPop.querySelector('#els-pk-count');
   const noDup=pickerPop.querySelector('#els-pk-nodup');
-  ta.addEventListener('input',()=>{try{localStorage.setItem(ROSTER_KEY,ta.value);}catch{}});
+
+  function updateCount(){
+    const list=ta.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const called=getPickedSetForClass(curClass).size;
+    sumEl.textContent=`Danh sách lớp ${curClass} (mỗi dòng 1 tên)`;
+    cntEl.textContent=`Sĩ số: ${list.length} HS · Đã gọi lượt này: ${called}`;
+  }
+
+  function switchClass(nextCls){
+    curClass=nextCls;
+    setCurrentPickerClass(curClass);
+    if(![...clsSel.options].some(o=>o.value===curClass)){
+      const opt=D.createElement('option');
+      opt.value=curClass;
+      opt.textContent='Lớp '+curClass;
+      clsSel.appendChild(opt);
+    }
+    clsSel.value=curClass;
+    ta.value=getRosterForClass(curClass);
+    stage.textContent=`Bấm Quay để chọn (Lớp ${curClass})`;
+    updateCount();
+  }
+
+  updateCount();
+
+  clsSel.addEventListener('change',()=>switchClass(clsSel.value));
+
+  pickerPop.querySelector('#els-pk-add-cls').onclick=()=>{
+    const entered=window.prompt('Nhập tên lớp cần thêm (ví dụ: 7A4 hoặc 7B1):','');
+    const clean=(entered||'').trim();
+    if(!clean)return;
+    setRosterForClass(clean, getRosterForClass(clean));
+    switchClass(clean);
+    window.ELS_TOAST(`Đã chuyển sang danh sách lớp ${clean}!`,'ok',2200);
+  };
+
+  pickerPop.querySelector('#els-pk-clear-sample').onclick=()=>{
+    ta.value='';
+    setRosterForClass(curClass,'');
+    getPickedSetForClass(curClass).clear();
+    stage.textContent=`Đã xóa danh sách lớp ${curClass}`;
+    ta.focus();
+    updateCount();
+  };
+
+  ta.addEventListener('input',()=>{
+    setRosterForClass(curClass,ta.value);
+    updateCount();
+  });
+
   pickerPop.querySelector('#els-pk-x').onclick=()=>{pickerPop.remove();pickerPop=null;};
-  pickerPop.querySelector('#els-pk-reset').onclick=()=>{pickedHistory.clear();stage.textContent='Đã đặt lại vòng mới';window.ELS_TOAST('Đã xóa lịch sử gọi tên trong lượt này!','info',2000);};
+
+  pickerPop.querySelector('#els-pk-reset').onclick=()=>{
+    getPickedSetForClass(curClass).clear();
+    stage.textContent=`Đã đặt lại vòng mới (Lớp ${curClass})`;
+    updateCount();
+    window.ELS_TOAST(`Đã xóa lịch sử gọi tên lớp ${curClass} trong lượt này!`,'info',2000);
+  };
+
   pickerPop.querySelector('#els-pk-spin').onclick=()=>{
     const names=ta.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    if(!names.length){window.ELS_TOAST('Hãy nhập ít nhất 1 tên học sinh!','warn');return;}
-    let pool=noDup.checked?names.filter(n=>!pickedHistory.has(n)):names;
+    if(!names.length){
+      window.ELS_TOAST(`Lớp ${curClass} chưa có tên học sinh. Hãy dán danh sách vào ô bên dưới!`,'warn',3400);
+      return;
+    }
+    const calledSet=getPickedSetForClass(curClass);
+    let pool=noDup.checked?names.filter(n=>!calledSet.has(n)):names;
     if(!pool.length){
-      pickedHistory.clear();
+      calledSet.clear();
       pool=names;
-      window.ELS_TOAST('Đã gọi hết cả lớp, bắt đầu vòng mới!','info',2200);
+      window.ELS_TOAST(`Đã gọi hết lớp ${curClass}, bắt đầu vòng mới!`,'info',2200);
     }
     stage.classList.add('spinning');
     let ticks=0;
@@ -1086,9 +1251,10 @@ function togglePickerPop(){
       if(ticks>=16){
         clearInterval(iv);
         const winner=pool[Math.floor(Math.random()*pool.length)];
-        if(noDup.checked)pickedHistory.add(winner);
+        if(noDup.checked)calledSet.add(winner);
         stage.classList.remove('spinning');
         stage.textContent='🎉 '+winner;
+        updateCount();
         playBeep();
       }
     },65);
@@ -1105,7 +1271,7 @@ function attachPickerBtn(){
   pkBtn.id='els-btn-picker';
   pkBtn.className='els-ttool';
   pkBtn.textContent='🎲 Gọi tên';
-  pkBtn.title='Quay chọn ngẫu nhiên học sinh phát biểu';
+  pkBtn.title='Quay chọn ngẫu nhiên học sinh theo từng lớp';
   pkBtn.onclick=togglePickerPop;
   const tm=nav.querySelector('#els-btn-timer');
   if(tm)tm.insertAdjacentElement('afterend',pkBtn);
@@ -1113,7 +1279,6 @@ function attachPickerBtn(){
 }
 if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',attachPickerBtn);
 else setTimeout(attachPickerBtn,50);
-
 
 
 /* ========== 13. SERVICE WORKER + NHÃN TRẠNG THÁI MẠNG + TẢI SẴN HỌC NGOẠI TUYẾN (V3) ========== */
