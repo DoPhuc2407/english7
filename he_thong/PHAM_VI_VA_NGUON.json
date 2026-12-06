@@ -1,7 +1,7 @@
 {
   "product_name": "English Learning Studio 7 – Dạy trên lớp, học tại nhà",
   "scope": "English7 CaNam (HKI + HKII)",
-  "phien_ban": "CaNam_HoanChinh_v9_DeleteClassSupport",
+  "phien_ban": "CaNam_HoanChinh_v10_DeepLink_FixedLabels",
   "units": 12,
   "reviews": 4,
   "lessons": 97,
@@ -52,7 +52,7 @@
       "media_data_sha256": "c229710f2e682d9ef6436249e31e7087adcfc12bdbcc46bc908e43989cfd1c0c"
     }
   ],
-  "pham_vi_cap_nhat": "Bản Cả năm v9: bổ sung nút xóa lớp (🗑 Xóa lớp) trực tiếp trong cửa sổ Gọi tên ngẫu nhiên để xóa lớp không dùng nữa và tự chuyển sang lớp kế tiếp.",
+  "pham_vi_cap_nhat": "Bản Cả năm v10: hỗ trợ mở thẳng từng tiết qua URL (?unit=...&lesson=...), thêm nút sao chép link riêng bản Học sinh (🔗 Chép link HS) trên thanh công cụ Giáo viên và trên từng thẻ Unit, giữ nguyên cấu hình Google Sheets thu bài, và sửa lỗi hiển thị tên Unit trong hộp thoại ngoại tuyến.",
   "source_packages": [
     {
       "scope": "English7 HKI",

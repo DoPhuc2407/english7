@@ -940,9 +940,9 @@ window.ELS_ENHANCE_HOME=()=>{
       flatLessons.push({
         unit:u.n,lesson:j+1,
         sem:u.semester==='hk2'?'HKII':'HKI',
-        title:`${br.shortLabel(u)} · ${u.title||''}`,
+        title:`${br.shortLabel(u.n)} · ${u.title||''}`,
         lessonName:lName,
-        haystack:`unit ${u.n} ${br.shortLabel(u)} ${u.title||''} ${lName} ${u.semester||''}`.toLowerCase()
+        haystack:`unit ${u.n} ${br.shortLabel(u.n)} ${u.title||''} ${lName} ${u.semester||''}`.toLowerCase()
       });
     });
   });
@@ -982,7 +982,7 @@ window.ELS_ENHANCE_HOME=()=>{
           <button type="button" class="els-class-chip" id="els-cls-add">+ Thêm lớp</button>
         </div>
         <div class="els-class-form">
-          <select id="els-cls-unit">${cfg.map(u=>`<option value="${u.n}" ${u.n===curCls.unit?'selected':''}>${br.shortLabel(u)}: ${u.title||''}</option>`).join('')}</select>
+          <select id="els-cls-unit">${cfg.map(u=>`<option value="${u.n}" ${u.n===curCls.unit?'selected':''}>${br.shortLabel(u.n)}: ${u.title||''}</option>`).join('')}</select>
           <select id="els-cls-lesson">${(uObj?.lessons||[]).map((ln,j)=>`<option value="${j+1}" ${j+1===curCls.lesson?'selected':''}>${j+1}. ${ln}</option>`).join('')}</select>
           <textarea id="els-cls-note" placeholder="Ghi chú dặn dò / tiến độ của lớp ${curCls.name} cho tiết sau...">${(curCls.note||'').replace(/</g,'&lt;')}</textarea>
         </div>
@@ -1532,7 +1532,7 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
       progWrap.hidden=false;
       let done=0,ok=0;
       for(const u of targets){
-        statusEl.textContent=`Đang tải ${br.shortLabel(u)} (${done+1}/${targets.length})…`;
+        statusEl.textContent=`Đang tải ${br.shortLabel(u.n)} (${done+1}/${targets.length})…`;
         progFill.style.width=Math.round((done/targets.length)*100)+'%';
         try{await cacheUnitAssets(u);ok++;}catch{}
         done++;
@@ -1558,7 +1558,7 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
       const row=D.createElement('div');
       row.className='els-off-row'+(cached?' cached':'');
       row.innerHTML=`<div>
-          <strong style="font-size:14px">${br.shortLabel(u)}: ${u.title||''}</strong>
+          <strong style="font-size:14px">${br.shortLabel(u.n)}: ${u.title||''}</strong>
           <div style="font-size:12px;color:#5a6965">${u.semester==='hk2'?'Học kỳ II':'Học kỳ I'} · ${u.lessons.length} tiết · ${cached?'<span style="color:#16794c;font-weight:700">✓ Đã sẵn sàng ngoại tuyến</span>':'Chưa tải sẵn'}</div>
         </div>`;
       const btn=D.createElement('button');
@@ -1571,10 +1571,10 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
         if(busy)return;
         if(cached){
           await uncacheUnitAssets(u);
-          window.ELS_TOAST(`Đã gỡ bộ nhớ đệm ${br.shortLabel(u)}.`,'info',2000);
+          window.ELS_TOAST(`Đã gỡ bộ nhớ đệm ${br.shortLabel(u.n)}.`,'info',2000);
           await renderModal();
         }else{
-          await batchDownload([u],br.shortLabel(u));
+          await batchDownload([u],br.shortLabel(u.n));
         }
       };
       row.appendChild(btn);
@@ -1629,7 +1629,7 @@ window.ELS_ENHANCE_HOME=()=>{
         ub.textContent=cached?'✓ Đã lưu ngoại tuyến':'📥 Lưu bài này học offline';
         ub.onclick=async()=>{
           if(ub.classList.contains('cached')){
-            window.ELS_TOAST(`${br.shortLabel(u)} đã lưu sẵn trên máy, mất mạng vẫn mở bình thường!`,'ok',2600);
+            window.ELS_TOAST(`${br.shortLabel(u.n)} đã lưu sẵn trên máy, mất mạng vẫn mở bình thường!`,'ok',2600);
             return;
           }
           if(!navigator.onLine){window.ELS_TOAST('Cần có mạng để tải sẵn bài này!','warn');return;}
@@ -1639,7 +1639,7 @@ window.ELS_ENHANCE_HOME=()=>{
             await cacheUnitAssets(u);
             ub.classList.add('cached');
             ub.textContent='✓ Đã lưu ngoại tuyến';
-            window.ELS_TOAST(`Đã lưu ${br.shortLabel(u)} để học không cần mạng! 📥`,'ok',2800);
+            window.ELS_TOAST(`Đã lưu ${br.shortLabel(u.n)} để học không cần mạng! 📥`,'ok',2800);
             const mgrBtn=D.getElementById('els-btn-offline-mgr');
             if(mgrBtn){
               const s2=await getCachedUnitSet(cfgAll);
@@ -1824,4 +1824,331 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
   if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',hookIframe);
   else hookIframe();
 })();
+
+
+/* ========== 14. ĐƯỜNG LINK RIÊNG TỪNG TIẾT HỌC (DEEP LINK) + NÚT CHÉP LINK NHANH (GIÁO VIÊN) ========== */
+(function initLessonDeepLinkAndShare(){
+  const DEFAULT_ONLINE_STUDENT_URL='https://dophuc2407.github.io/english7/he_thong/student.html';
+  const STAGE_NAMES=['Warm-up','Explore','Practice','Apply & Check','Wrap-up'];
+  let deepLinkConsumed=false;
+  let linkPop=null;
+
+  function resolveStudentBaseUrl(){
+    if(IS_WEB_MODE){
+      try{return new URL('./student.html',location.href).href.split('?')[0].split('#')[0];}catch{}
+    }
+    return DEFAULT_ONLINE_STUDENT_URL;
+  }
+
+  function buildStudentLessonUrl(unitNum,lessonNum,opts={}){
+    const base=resolveStudentBaseUrl();
+    const params=new URLSearchParams();
+    params.set('unit',String(unitNum));
+    params.set('lesson',String(lessonNum));
+    if(opts.stage!==undefined&&opts.stage!==null&&Number(opts.stage)>0){
+      params.set('stage',String(Number(opts.stage)));
+    }
+    if(opts.includeSheet){
+      const sUrl=getSheetUrl();
+      if(sUrl&&/^https:\/\/script\.google\.com\//i.test(sUrl)){
+        params.set('sheet',sUrl);
+      }
+    }
+    return `${base}?${params.toString()}`;
+  }
+
+  function parseUnitParam(raw,cfg){
+    if(raw===null||raw===undefined)return null;
+    const s=String(raw).trim().toLowerCase();
+    if(!s)return null;
+    let num=NaN;
+    const revMatch=s.match(/^(?:r|rev|review)[\s\-_]*([1-4])$/);
+    if(revMatch){
+      num=12+Number(revMatch[1]);
+    }else{
+      const uMatch=s.match(/^(?:u|unit)?[\s\-_]*(\d+)$/);
+      if(uMatch)num=Number(uMatch[1]);
+    }
+    if(!Number.isFinite(num))return null;
+    return cfg.find(x=>x.n===num)||null;
+  }
+
+  function parseStageParam(raw){
+    if(raw===null||raw===undefined)return 0;
+    const s=String(raw).trim().toLowerCase();
+    if(!s)return 0;
+    if(/^[0-4]$/.test(s))return Number(s);
+    if(/^warm/.test(s))return 0;
+    if(/^expl/.test(s))return 1;
+    if(/^prac/.test(s))return 2;
+    if(/^(apply|app|check|quiz)/.test(s))return 3;
+    if(/^wrap/.test(s))return 4;
+    return 0;
+  }
+
+  function getUrlQueryParams(){
+    const sp=new URLSearchParams(location.search);
+    if(sp.has('unit')||sp.has('u'))return sp;
+    if(location.hash&&/[#&?](?:unit|u)=/i.test(location.hash)){
+      return new URLSearchParams(location.hash.replace(/^#/,''));
+    }
+    return sp;
+  }
+
+  function syncUrlWithLesson(unitNum,lessonNum){
+    if(!IS_WEB_MODE)return;
+    try{
+      const url=new URL(location.href);
+      url.searchParams.set('unit',String(unitNum));
+      url.searchParams.set('lesson',String(lessonNum));
+      url.searchParams.delete('u');
+      url.searchParams.delete('l');
+      url.searchParams.delete('stage');
+      url.searchParams.delete('s');
+      history.replaceState(null,'',url.pathname+url.search);
+    }catch{}
+  }
+
+  function clearLessonFromUrl(){
+    if(!IS_WEB_MODE)return;
+    try{
+      const url=new URL(location.href);
+      let changed=false;
+      ['unit','u','lesson','l','stage','s'].forEach(k=>{
+        if(url.searchParams.has(k)){url.searchParams.delete(k);changed=true;}
+      });
+      if(changed)history.replaceState(null,'',url.pathname+(url.search||''));
+    }catch{}
+  }
+
+  function tryOpenDeepLink(){
+    if(deepLinkConsumed)return false;
+    const br=window.ELS_BRIDGE;
+    if(!br)return false;
+    const sp=getUrlQueryParams();
+    const rawUnit=sp.get('unit')??sp.get('u');
+    if(!rawUnit){
+      deepLinkConsumed=true;
+      return false;
+    }
+    const cfg=br.getConfig()||[];
+    const unitObj=parseUnitParam(rawUnit,cfg);
+    deepLinkConsumed=true;
+    if(!unitObj){
+      window.ELS_TOAST('Đường link bài học không đúng mã Unit/Review, hệ thống mở trang chủ.','warn',3400);
+      clearLessonFromUrl();
+      return false;
+    }
+    const rawLesson=sp.get('lesson')??sp.get('l')??'1';
+    const parsedL=parseInt(rawLesson,10);
+    const lessonNum=(Number.isFinite(parsedL)&&parsedL>=1&&parsedL<=unitObj.lessons.length)?parsedL:1;
+    const stageNum=parseStageParam(sp.get('stage')??sp.get('s'));
+
+    try{
+      const S=br.getState();
+      if(S){
+        S.semester=unitObj.semester||'hk1';
+        br.save?.();
+      }
+    }catch{}
+
+    const mode=br.ROLE==='student'?'self':(br.getState()?.mode||'teacher');
+    setTimeout(()=>{
+      br.openLesson(unitObj.n,lessonNum,mode,stageNum);
+      syncUrlWithLesson(unitObj.n,lessonNum);
+      const lName=unitObj.lessons[lessonNum-1]||('Tiết '+lessonNum);
+      const stageNote=stageNum>0?` (${STAGE_NAMES[stageNum]||''})`:'';
+      window.ELS_TOAST(`Đã mở thẳng ${br.shortLabel(unitObj.n)} · ${lName}${stageNote}! 🎯`,'ok',3200);
+    },30);
+    return true;
+  }
+
+  function closeLinkPop(){
+    if(linkPop){linkPop.remove();linkPop=null;}
+  }
+
+  function toggleShareLinkPop(){
+    if(linkPop){closeLinkPop();return;}
+    const br=window.ELS_BRIDGE;
+    const cur=br?.getCurrent?.();
+    if(!br||!cur){
+      window.ELS_TOAST('Hãy mở một tiết học trước để sao chép link riêng!','warn',2600);
+      return;
+    }
+    const cfg=br.getConfig()||[];
+    const unitObj=cfg.find(x=>x.n===cur.unit);
+    const lName=unitObj?.lessons?.[cur.lesson-1]||('Tiết '+cur.lesson);
+    const label=`${br.shortLabel(cur.unit)} · ${lName}`;
+    const hasSheet=!!(getSheetUrl()&&/^https:\/\/script\.google\.com\//i.test(getSheetUrl()));
+    const curStage=Number(cur.stage||0);
+    const stageName=STAGE_NAMES[curStage]||'Warm-up';
+
+    linkPop=D.createElement('div');
+    linkPop.id='els-link-pop';
+    linkPop.className='els-picker-pop';
+    linkPop.style.width='min(370px,92vw)';
+    linkPop.innerHTML=`
+      <div style="display:flex;justify-content:space-between;align-items:center;font-weight:750;font-size:14px;margin-bottom:6px">
+        <span>🔗 Link riêng gửi học sinh</span>
+        <button id="els-lk-x" type="button" style="border:none;background:none;font-size:18px;cursor:pointer">×</button>
+      </div>
+      <div style="font-size:13px;font-weight:700;color:#187e78;margin-bottom:8px">${label.replace(/</g,'&lt;')}</div>
+      <input id="els-lk-url" type="text" readonly style="width:100%;padding:8px 10px;border:1px solid #b9cbc4;border-radius:8px;font-size:12.5px;background:#f8fbfa;color:#1b2d29;margin-bottom:8px">
+      <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px;font-size:12.5px;color:#3d524d">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input id="els-lk-stage" type="checkbox"${curStage>0?'':' disabled'}>
+          <span>Mở thẳng bước đang chiếu: <strong>${stageName}</strong>${curStage===0?' (mặc định đầu tiết)':''}</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:${hasSheet?'pointer':'not-allowed'};opacity:${hasSheet?'1':'0.6'}">
+          <input id="els-lk-sheet" type="checkbox"${hasSheet?' checked':' disabled'}>
+          <span>Kèm link Google Sheets thu bài${hasSheet?'':' (chưa cài ở nút ☁️ Link thu bài)'}</span>
+        </label>
+      </div>
+      ${!IS_WEB_MODE?'<div style="font-size:11.5px;color:#8a5a00;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 8px;margin-bottom:8px">Đang mở bản máy tính — link tự trỏ về bản trực tuyến GitHub Pages để HS mở được trên điện thoại.</div>':''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="els-lk-copy" type="button" class="els-v2-btn primary" style="flex:1;justify-content:center">📋 Sao chép link</button>
+        <button id="els-lk-zalo" type="button" class="els-v2-btn" style="flex:1;justify-content:center">💬 Chép tin Zalo</button>
+      </div>`;
+    D.body.appendChild(linkPop);
+
+    const urlInput=linkPop.querySelector('#els-lk-url');
+    const stageCb=linkPop.querySelector('#els-lk-stage');
+    const sheetCb=linkPop.querySelector('#els-lk-sheet');
+
+    function refreshLink(){
+      const latest=br.getCurrent?.()||cur;
+      const u=buildStudentLessonUrl(latest.unit,latest.lesson,{
+        stage:stageCb.checked?Number(latest.stage||0):null,
+        includeSheet:sheetCb.checked
+      });
+      urlInput.value=u;
+      return u;
+    }
+
+    refreshLink();
+    urlInput.addEventListener('click',()=>urlInput.select());
+    stageCb.addEventListener('change',refreshLink);
+    sheetCb.addEventListener('change',refreshLink);
+    linkPop.querySelector('#els-lk-x').onclick=closeLinkPop;
+
+    linkPop.querySelector('#els-lk-copy').onclick=async()=>{
+      const u=refreshLink();
+      if(await copyTextSafe(u)){
+        window.ELS_TOAST(`Đã sao chép link riêng cho ${label}! Dán vào Zalo gửi HS nhé. 🔗`,'ok',3200);
+        closeLinkPop();
+      }else{
+        urlInput.select();
+        window.ELS_TOAST('Hãy bấm Ctrl+C để sao chép đường link trong ô.','info',2600);
+      }
+    };
+
+    linkPop.querySelector('#els-lk-zalo').onclick=async()=>{
+      const u=refreshLink();
+      const msg=`📘 Tiếng Anh 7 – ${label}\nCác em bấm vào đường link dưới đây để vào thẳng bài học và làm bài tập nhé:\n${u}`;
+      if(await copyTextSafe(msg)){
+        window.ELS_TOAST(`Đã chép tin nhắn kèm link ${label}! Dán vào nhóm Zalo lớp nhé. 💬`,'ok',3400);
+        closeLinkPop();
+      }else{
+        urlInput.select();
+        window.ELS_TOAST('Không thể tự sao chép, vui lòng sao chép thủ công.','warn',2600);
+      }
+    };
+  }
+
+  function attachCopyLinkBtn(){
+    if(D.body.dataset.audience!=='teacher')return;
+    const nav=D.querySelector('#classroom .simple-nav');
+    if(!nav||nav.querySelector('#els-btn-copy-link'))return;
+    const btn=D.createElement('button');
+    btn.id='els-btn-copy-link';
+    btn.type='button';
+    btn.className='els-ttool';
+    btn.textContent='🔗 Chép link HS';
+    btn.title='Sao chép đường link riêng của tiết học này để gửi cho học sinh';
+    btn.onclick=toggleShareLinkPop;
+    const sheetBtn=nav.querySelector('#els-btn-sheet-cfg');
+    if(sheetBtn)sheetBtn.insertAdjacentElement('afterend',btn);
+    else nav.appendChild(btn);
+  }
+
+  // Theo dõi chuyển bài / quay về trang chủ để cập nhật thanh địa chỉ URL
+  function observeClassroomRoute(){
+    const classroom=D.getElementById('classroom');
+    const workTitle=D.getElementById('work-title');
+    if(classroom&&!classroom.dataset.elsRouteObs){
+      classroom.dataset.elsRouteObs='1';
+      const syncNow=()=>{
+        const br=window.ELS_BRIDGE;
+        if(!br)return;
+        if(classroom.hidden){
+          closeLinkPop();
+          if(deepLinkConsumed)clearLessonFromUrl();
+        }else{
+          const cur=br.getCurrent?.();
+          if(cur&&cur.unit&&cur.lesson)syncUrlWithLesson(cur.unit,cur.lesson);
+        }
+      };
+      new MutationObserver(syncNow).observe(classroom,{attributes:true,attributeFilter:['hidden']});
+      if(workTitle)new MutationObserver(syncNow).observe(workTitle,{childList:true,characterData:true,subtree:true});
+    }
+  }
+
+  window.addEventListener('keydown',ev=>{
+    if(ev.key==='Escape'&&linkPop)closeLinkPop();
+  });
+
+  // Mở rộng ELS_ENHANCE_HOME: tự mở Deep Link lần đầu + gắn nút chép link nhanh trên từng thẻ Unit (GV)
+  const _origEnhanceHomeV3=window.ELS_ENHANCE_HOME;
+  window.ELS_ENHANCE_HOME=()=>{
+    _origEnhanceHomeV3?.();
+    attachCopyLinkBtn();
+    observeClassroomRoute();
+
+    if(tryOpenDeepLink())return;
+
+    const br=window.ELS_BRIDGE;
+    if(!br)return;
+    const classroom=D.getElementById('classroom');
+    if(classroom?.hidden)clearLessonFromUrl();
+
+    // Gắn nút chép nhanh link tiết đang chọn ngay trên từng thẻ Unit ở cổng Giáo viên
+    if(br.ROLE==='teacher'){
+      const root=D.getElementById('home-page');
+      const cfgAll=br.getConfig()||[];
+      const S=br.getState(),sem=S.semester||'hk1';
+      const cfgVis=cfgAll.filter(x=>sem==='all'||(x.semester||'hk1')===sem).sort((a,b)=>(a.order||a.n)-(b.order||b.n));
+      const cards=root?.querySelectorAll('#home-page .unit')||[];
+      cards.forEach((card,idx)=>{
+        const u=cfgVis[idx];
+        if(!u||card.querySelector('.els-unit-copy-btn'))return;
+        const copyBtn=D.createElement('button');
+        copyBtn.type='button';
+        copyBtn.className='els-unit-off-btn els-unit-copy-btn';
+        copyBtn.style.marginTop='6px';
+        copyBtn.textContent='🔗 Chép link HS cho tiết này';
+        copyBtn.onclick=async()=>{
+          const sel=card.querySelector('select');
+          const lNum=Number(sel?.value)||1;
+          const lName=u.lessons?.[lNum-1]||('Tiết '+lNum);
+          const hasSheet=!!(getSheetUrl()&&/^https:\/\/script\.google\.com\//i.test(getSheetUrl()));
+          const link=buildStudentLessonUrl(u.n,lNum,{includeSheet:hasSheet});
+          if(await copyTextSafe(link)){
+            window.ELS_TOAST(`Đã chép link riêng: ${br.shortLabel(u.n)} · ${lName}! 🔗`,'ok',3000);
+          }else{
+            window.ELS_TOAST('Không thể tự sao chép trên trình duyệt này.','warn',2600);
+          }
+        };
+        card.appendChild(copyBtn);
+      });
+    }
+  };
+  window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
+
+  if(D.readyState==='loading'){
+    D.addEventListener('DOMContentLoaded',()=>{attachCopyLinkBtn();observeClassroomRoute();});
+  }else{
+    setTimeout(()=>{attachCopyLinkBtn();observeClassroomRoute();},60);
+  }
+})();
+
 })();
