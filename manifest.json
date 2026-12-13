@@ -1,10 +1,18 @@
 {
   "name": "English Learning Studio 7 – Cả năm",
   "short_name": "ELS 7",
-  "description": "Ứng dụng dạy và học Tiếng Anh 7 (HKI + HKII · 97 tiết · 485 câu kiểm tra)",
+  "description": "Ứng dụng dạy và học Tiếng Anh 7 – Global Success (Cả năm · 97 tiết · 485 câu kiểm tra · 513 từ vựng)",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f5f3ec",
   "theme_color": "#187e78",
-  "lang": "vi"
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

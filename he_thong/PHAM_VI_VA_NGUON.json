@@ -1,7 +1,7 @@
 {
   "product_name": "English Learning Studio 7 – Dạy trên lớp, học tại nhà",
   "scope": "English7 CaNam (HKI + HKII)",
-  "phien_ban": "CaNam_HoanChinh_v10_DeepLink_FixedLabels",
+  "phien_ban": "v15.8 Learning Hub",
   "units": 12,
   "reviews": 4,
   "lessons": 97,
@@ -11,16 +11,6 @@
   "default_tv_mode": false,
   "speech": "Device/browser English voices only; no embedded fallback voice",
   "module_media_data": [
-    {
-      "unit": 13,
-      "lessons": 2,
-      "media_data_sha256": "599c3da81467a036e656a7d420cf1dd4e4a14b86696384305f191a6a230fd1ef"
-    },
-    {
-      "unit": 14,
-      "lessons": 2,
-      "media_data_sha256": "b30fcca7fd7b93f5be5164c528ac4bfead5c4dfdfc0616872b72940fb83343df"
-    },
     {
       "unit": 1,
       "lessons": 7,
@@ -37,6 +27,11 @@
       "media_data_sha256": "c839b65da81d92e80630a82ac2bea2077e5624bd097ecfa5b86c430474e19e83"
     },
     {
+      "unit": 13,
+      "lessons": 2,
+      "media_data_sha256": "599c3da81467a036e656a7d420cf1dd4e4a14b86696384305f191a6a230fd1ef"
+    },
+    {
       "unit": 4,
       "lessons": 8,
       "media_data_sha256": "8feaf3cccbe36d76c303546fe066f32f4e751f7e660ab372f1b7b3efa38404cf"
@@ -50,9 +45,54 @@
       "unit": 6,
       "lessons": 9,
       "media_data_sha256": "c229710f2e682d9ef6436249e31e7087adcfc12bdbcc46bc908e43989cfd1c0c"
+    },
+    {
+      "unit": 14,
+      "lessons": 2,
+      "media_data_sha256": "b30fcca7fd7b93f5be5164c528ac4bfead5c4dfdfc0616872b72940fb83343df"
+    },
+    {
+      "unit": 7,
+      "lessons": 7,
+      "media_data_sha256": "605135e7bba8451bb83453ddac0e2037db29687a5927cd099c161ea1b0fb28ee"
+    },
+    {
+      "unit": 8,
+      "lessons": 7,
+      "media_data_sha256": "e3ace7e61cfc2738b7b3cb230107bd69e07f6027cf30ddcf7e493119344d648e"
+    },
+    {
+      "unit": 9,
+      "lessons": 7,
+      "media_data_sha256": "6d0361785822ebc110c9395e1dc8fc90f86f264b9607e1bb64ff88f219988f77"
+    },
+    {
+      "unit": 15,
+      "lessons": 2,
+      "media_data_sha256": "6bf2ea7ce325fdb38ebf2b5c718224fe4dd12d0af472e0c04cb72b123d48e20f"
+    },
+    {
+      "unit": 10,
+      "lessons": 7,
+      "media_data_sha256": "5190eba2afa6a2d00180d1e056695a94652f56a0da710344515ecacce22505b1"
+    },
+    {
+      "unit": 11,
+      "lessons": 7,
+      "media_data_sha256": "71d0f25d5decb9e45a30d1cbe3087ba8d59cc62d53ef3e543a91f86a84e84a8b"
+    },
+    {
+      "unit": 12,
+      "lessons": 7,
+      "media_data_sha256": "3ba73440744f0d79269c41379ec9312c96e93bbb249092be147e8ea1d3d4f33e"
+    },
+    {
+      "unit": 16,
+      "lessons": 2,
+      "media_data_sha256": "e4f4603c77cb794b34c4952c9027141ae97234e9233ce5a29d9bffe8cf901e55"
     }
   ],
-  "pham_vi_cap_nhat": "Bản Cả năm v10: hỗ trợ mở thẳng từng tiết qua URL (?unit=...&lesson=...), thêm nút sao chép link riêng bản Học sinh (🔗 Chép link HS) trên thanh công cụ Giáo viên và trên từng thẻ Unit, giữ nguyên cấu hình Google Sheets thu bài, và sửa lỗi hiển thị tên Unit trong hộp thoại ngoại tuyến.",
+  "pham_vi_cap_nhat": "v15.6: xác minh Gmail cho quyền quản lý sổ; chỉ ghi vào sổ đã đăng ký; xác nhận máy chủ, hàng đợi và mã lượt; chống ghi đè cấu hình; tính điểm từ lượt hợp lệ; cập nhật học liệu ngoại tuyến; sửa thao tác menu bàn phím; giữ nguyên nội dung 97 tiết và dữ liệu nguồn.",
   "source_packages": [
     {
       "scope": "English7 HKI",
@@ -373,5 +413,350 @@
         }
       ]
     }
-  ]
+  ],
+  "vocab_bank_words": 513,
+  "embedded_images": 251,
+  "embedded_audio_tracks": 88,
+  "vocab_lessons_mapped": 97,
+  "vocab_bank_entries": 669,
+  "vocab_unique_units_only": 489,
+  "vocab_entries_with_ipa": 669,
+  "vocab_count_method": "Đếm các dòng trong ELS_VOCAB_LESSONS, khử trùng theo chữ thường và bỏ khoảng trắng; tính cả 4 Review. Có IPA không đồng nghĩa đã kiểm chứng độ chính xác ngữ âm.",
+  "gateway_version": 6,
+  "core_cache": "els7-core-v17",
+  "module_cache": "els7-modules-v3",
+  "source_drive_folder": "https://drive.google.com/drive/folders/1AhI8u9ii8RJLDEG6__QFCldfNKLJkUGq",
+  "source_verified_at": "2026-12-10",
+  "source_files": [
+    {
+      "path": "manifest.json",
+      "drive_id": "17_ABSlJlAwZsFToPAZ3CnvitJzPliI0_",
+      "md5": "55c7425f25643a56862003d8df50025e",
+      "sha256": "008d5bb2fa02889c641c90560628494ee4195463d14c7cf7d86cca9f0d4b3d46"
+    },
+    {
+      "path": "sw.js",
+      "drive_id": "1VxCbvRpBqcmGiG0jVQ_lGKWvatsyM9Dl",
+      "md5": "c8a6803c613800207172c168ec4ee1fd",
+      "sha256": "b77bb39d82b4146c79b7c7f692fabd77e5a8941d7c19f517cb563cc13c945b13"
+    },
+    {
+      "path": "icon.svg",
+      "drive_id": "1oZj2HO5yst-0Pnkm1zsXQrgQBIJGUSR0",
+      "md5": "f8756f7f06e3197b4d28077ce50177dd",
+      "sha256": "d098f971194ea71ab188ccef808e9334754a29da32db60b88a2a7039d93e5bba"
+    },
+    {
+      "path": "index.html",
+      "drive_id": "11yAMmnJF2MN4qOc9QAL5f2H9jaOQBvsj",
+      "md5": "ddb1dbd08e1b3a24a8067d11a888d13d",
+      "sha256": "21f6ef9ffd8af646c8bcde5a022e03ed74d6904c5492a4cf4b46770b74a1a879"
+    },
+    {
+      "path": "he_thong/nang_cap_canam.js",
+      "drive_id": "1se9BG3Q1FWGmWmXmIkZXoDezZbsweiaA",
+      "md5": "3dfeae0f931d59a1698fa5e34db51cf4",
+      "sha256": "6c66d20b4d210f3a60b028cd0740c8eb5aa1d5f69c46ead2a1d2a51c9d31843b"
+    },
+    {
+      "path": "he_thong/teacher-auth.js",
+      "drive_id": "1HoHtMBSIt0-fU2rqw_8lAJ2kUUHePcHu",
+      "md5": "625f7b2340878231adc048a87c6cd870",
+      "sha256": "f5b562d725bec4f6c80dd07ce4fe768247ca97aceddca6b5d762c64272213302"
+    },
+    {
+      "path": "he_thong/HUONG_DAN.txt",
+      "drive_id": "1fFunDMyc99SdVcLFRBbnXYWqJNPL56Hh",
+      "md5": "2436c075439b7f0989d202d8cde8ba1b",
+      "sha256": "4be8815f15b7ce5b15a43cb9832e0e9205f8135dd8923c5fe5e796cd8c6eb62c"
+    },
+    {
+      "path": "he_thong/PHAM_VI_VA_NGUON.json",
+      "drive_id": "1dhzHD0jPdXl5J2EuEbRU-JIUxfFQmwtJ",
+      "md5": "e98b86d61824f986b32d70b4247a30a0",
+      "sha256": "d7ef7918b59235a098351314173c423182238959838f761e2f2ef10913d012b5"
+    },
+    {
+      "path": "he_thong/GoogleSheets_ThuBai.gs",
+      "drive_id": "1CdLFayHaWu4dCs6gWwK2X0PvbPOTJ29c",
+      "md5": "fdcb57ebde37fba787dc8605eb4871b2",
+      "sha256": "0bdc61a74a105ddd3d064fc16e67d1a235830a995dea0a8ccc0a07776bc2e65c"
+    },
+    {
+      "path": "he_thong/course-app.js",
+      "drive_id": "1N_FcsSjPJBSD7KwOQh5kGrG4lFpuNFeF",
+      "md5": "42a31b373684d87220a7921dc4df673e",
+      "sha256": "a1a8666199e37c1e60005944e08adf4652084c73ba7fc6568913d2a324c6c96b"
+    },
+    {
+      "path": "he_thong/export.js",
+      "drive_id": "1BXq37l6uhaXK6fTVr118g8_f5Otd3aRR",
+      "md5": "a9893ceb196a0012d1fda115c329b3f8",
+      "sha256": "cfcdfa99d6f7a619aae3966682c9dd13e5e55705db4fec2dbc937dbb6a826b1f"
+    },
+    {
+      "path": "he_thong/GIAO_DIEN_CHUNG.css",
+      "drive_id": "1VTP64agpN2vNZb9A2zppK973-E6FttCz",
+      "md5": "7145a042a4aa8d864a47a2a393149a3a",
+      "sha256": "5d76d411d95f75148bcd85728e8e414e84a930f5aa05b8fad06b700195d10712"
+    },
+    {
+      "path": "he_thong/GIAO_DIEN_CHUNG.js",
+      "drive_id": "1JAuykKNqv67LokehVMOqO56T8nojCKh-",
+      "md5": "55160f6f5ce5eac433016370a3cab18b",
+      "sha256": "4f85b1b76bdbcea23bc693d683848b47a92e439dafe9216325050a3b8d03aacb"
+    },
+    {
+      "path": "he_thong/JSZip-LICENSE.txt",
+      "drive_id": "1_wgYV6B3sO5slFGjV1TtUsgrBZZozIVf",
+      "md5": "28c4d6943c892a3c61ac2aaa5d781861",
+      "sha256": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4"
+    },
+    {
+      "path": "he_thong/jszip.min.js",
+      "drive_id": "1zTWZK0tOlyoA2xEPlbDzzQAeR4V-c32u",
+      "md5": "b5d02b3f0bf3ae026451909419df07bb",
+      "sha256": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e"
+    },
+    {
+      "path": "he_thong/loader.js",
+      "drive_id": "1eQSncLioHqcFWeDidRY1C4o6etar1Dvf",
+      "md5": "8a90fe1261214c5e0ee22eb83254a416",
+      "sha256": "02aa09be44766554095c6c3b508833433e2101b110d6121901a0dee101a1ef42"
+    },
+    {
+      "path": "he_thong/nang_cap_canam.css",
+      "drive_id": "11EavebaR999WA9q8qXGSlRbHyOyZ6qx9",
+      "md5": "e056aca92a90db2e9eb778d1a1a70c4a",
+      "sha256": "0d3dcd566b186da873b4ae9d04c69d7bbb9d8c070972a1462af0e25f476296a6"
+    },
+    {
+      "path": "he_thong/parts.js",
+      "drive_id": "1A19RHavNRD3ApF_xP5O_dOvg_rWw6sVV",
+      "md5": "0f60c917cbcbfda1d2ee15207d90cd25",
+      "sha256": "9fb8a5323f0614abc44b804c1b45ec79802421a0a3cccf6e47dd74ebdfc4698b"
+    },
+    {
+      "path": "he_thong/student.html",
+      "drive_id": "1JFSrIbE6bzAOJdx2Mm_pjYi7cXNAJLxn",
+      "md5": "4facbf7a883c8fe98a6f8a6effcc36c9",
+      "sha256": "65bbebfd902cc37d11a0a1723e8bba7b7233a676ee8a5743fc22846fbad425d4"
+    },
+    {
+      "path": "he_thong/teacher.html",
+      "drive_id": "16fG-S8FCUjTvxsmx3Gz7DXZWrcJiQR_T",
+      "md5": "5d3cdabb2d221871c36ae049383f98ca",
+      "sha256": "41ac3946875f593fe92cdc1d0bd9c438ef4bad1c29f2a54dfa9f9461daca76b9"
+    },
+    {
+      "path": "he_thong/units/review3.html",
+      "drive_id": "1xfmoR-CrJLkDaO9-r09836llA5RTqqom",
+      "md5": "ec2d2e3195e5ecf0cb23584c770b5ebd",
+      "sha256": "af21810dd6b076d89f47bad2242d9627b2bca6b53de2dae476b45bc3b444d1f9"
+    },
+    {
+      "path": "he_thong/units/review4.html",
+      "drive_id": "1Wxw0tovdwKxjYdgRchzE5gwr4yriNJpI",
+      "md5": "e25257d14cd0765e5de1fbd6246b7123",
+      "sha256": "f127463e4688bc7b1bff70bd705d14789f36185da8024512cffbbdbcb9237da0"
+    },
+    {
+      "path": "he_thong/units/unit7.html",
+      "drive_id": "11LpMjxFOKy9oBkJvJTtRVFLuh7hBvklK",
+      "md5": "5c336bfd732aec22cedc546b246ecd60",
+      "sha256": "dbe7088361c0f52126d82e1e40a2a8198933471dbcf953020c2ef679bbec4fda"
+    },
+    {
+      "path": "he_thong/units/unit8.html",
+      "drive_id": "12PEIIE9P6nQTQn6n1REHbMjMdtqpioxY",
+      "md5": "a25b8ff3aa55102bc8ad1a8984a439a9",
+      "sha256": "36fa879af746cbe56218f8b5e2c9ad47247f300ddb2267dceedbfc56f534bf12"
+    },
+    {
+      "path": "he_thong/units/unit9.html",
+      "drive_id": "1aiK3ElCq9QR0mCVg8RqjTglelZW71FR3",
+      "md5": "038631665092e9c680bc5f7206b3e5b0",
+      "sha256": "051427aae45e89a4001cb12e417c260d6de63f95d2f3f933d64cf97a80a5ce33"
+    },
+    {
+      "path": "he_thong/units/unit10.html",
+      "drive_id": "1og5qgsGfNUkaLRs8ysF8o720qRqdbzeN",
+      "md5": "2ef9bd16b6994aaa29df3ca47f9663aa",
+      "sha256": "5a6e9cc2810b6d9cd1de501b1538b2a2813fc36ede92877a40d504481bffd204"
+    },
+    {
+      "path": "he_thong/units/unit11.html",
+      "drive_id": "1O-_HKuS_MJL_pPENb9bynqDGkGXi3Lr9",
+      "md5": "356033473fdb8e9ed04bff767eed3e82",
+      "sha256": "c2c06a6ac63dea84a4c91d8007197846767ad31577905da7732ed849f05806cc"
+    },
+    {
+      "path": "he_thong/units/unit12.html",
+      "drive_id": "1WHx2zW_0iMjngcezeHFGfHXaWi7A6Oss",
+      "md5": "e8c8d7a6f384a59f9b768fd16384fe4d",
+      "sha256": "255798bb94184faf9468d5e569bad953d63113b8cb956e0fe4b5664cf38ddc6a"
+    },
+    {
+      "path": "he_thong/units/review1.html",
+      "drive_id": "1drIs2WoRHE5QQIWDuppy9dQeJJ5uVZhh",
+      "md5": "54a55e0a6e9a578d5e90ebdc5da3d45d",
+      "sha256": "6b0d2e9f69b18c004feb71046f78762ec1d1f6e5301262cf5217f38deba90404"
+    },
+    {
+      "path": "he_thong/units/review2.html",
+      "drive_id": "1gTJOSqNmHOhlFnAKQ0W0xQDOpM-zWo7j",
+      "md5": "6174cb42873a0033b598a2cc02ef5479",
+      "sha256": "c6578ff154c4c9f648fe1f98ad0e28f730858278997d4978577cd41bbcf1a47c"
+    },
+    {
+      "path": "he_thong/units/unit1.html",
+      "drive_id": "1hG8ySmSuNK9t-jYbDTj0JRN3cpToUJOU",
+      "md5": "878e6adbcef015c8be2fb890592073c4",
+      "sha256": "286b695d4016f2ffcc0fdcfc44d7351aa8ce8f98c3d29cd84e33b83bd5e72f10"
+    },
+    {
+      "path": "he_thong/units/unit2.html",
+      "drive_id": "1eK-fGZnbQAosk1lBi-7d6PISxKpnh0Op",
+      "md5": "bd619f1a7d54ef3f643f0f66f00698ec",
+      "sha256": "c69a7d342644dd1ee5fd8c4757d3954a800a0c1130c97235d902bda0b4b52bda"
+    },
+    {
+      "path": "he_thong/units/unit3.html",
+      "drive_id": "1Q8dJnTsab64BG13wGGVmJtZf1GSOdiRH",
+      "md5": "43f3490876b48e092fa24a22e16e8a70",
+      "sha256": "809deef3b409ae6b0cbf2b9672d84ebe77a179e5a21bd9d5dc111af44cbd869c"
+    },
+    {
+      "path": "he_thong/units/unit4.html",
+      "drive_id": "1B5pIISRI3bTBtnw1HisEm3Cskrg8o3Io",
+      "md5": "b2bcef52a62b972898fd8fdd1fe2885c",
+      "sha256": "9e0e3705a6187e199a7fe1c0618159e73a869df0116416d7e1a3d3f128fc8db6"
+    },
+    {
+      "path": "he_thong/units/unit5.html",
+      "drive_id": "14pAJ57teiJOVRjB6avLSAIJAH0ixgH78",
+      "md5": "06b913316d6e32705ab1f7e4cd5b0649",
+      "sha256": "5e865141e539252b4dd8302bf431c6ee43c414c87cb2ce849ad9268e3e1c917f"
+    },
+    {
+      "path": "he_thong/units/unit6.html",
+      "drive_id": "1rOvqTuUvnokvT8Xy55w0lsG_d66kRVD4",
+      "md5": "5af322c598d1716e84c3cc35bc35fcba",
+      "sha256": "74b793ae1883cd3c11170469bfb24cb37bbe8c09facde8f1042aa49b3dd85c80"
+    },
+    {
+      "path": "he_thong/modules/unit9.js",
+      "drive_id": "1qVRm7nKcxB3QpW8KKPdu--3Q8GkaeudU",
+      "md5": "587a50ffe291aa09d7ede12bf7bffcdf",
+      "sha256": "5fefc327ea49a751b18a2c7a001303259bc46082860142e2ef63a6403707afa6"
+    },
+    {
+      "path": "he_thong/modules/unit7.js",
+      "drive_id": "1ZSmLQhMzGTO2pk5Rr2OIEugsISnsLkh5",
+      "md5": "bb323a76856b0b3d817054cd16d608c3",
+      "sha256": "653b36e6f9eda08af93464cb9d10315e1d7b4fd3194332c724cee4817bd1a42c"
+    },
+    {
+      "path": "he_thong/modules/unit8.js",
+      "drive_id": "1mBBNPuHmWwYEGehImcFgQVTpo6M31VyU",
+      "md5": "a25c5303be62c39d4d5392394e246400",
+      "sha256": "ff71c7738a5d6d5ee65c769294bb50ceab7af5279a7b314dde3babfc8565beca"
+    },
+    {
+      "path": "he_thong/modules/unit11.js",
+      "drive_id": "1rqbPXdbFY2JIV94C_DkuFVi_UZQv1NUm",
+      "md5": "590ca579cd6490ac0979a5114f50516a",
+      "sha256": "d6b5a2d68a367612c285c86627607da7d7f564e031462930beabd0b24b34b6b8"
+    },
+    {
+      "path": "he_thong/modules/unit12.js",
+      "drive_id": "1l4EcJIyppfpMuWHFHDx-Kno7S19srQfX",
+      "md5": "b55d889244335f746f9d44c70cda8987",
+      "sha256": "4c942b9d3efccf5d45d9676d11cba5fabd3336df3a294b823705db046aa5cbb9"
+    },
+    {
+      "path": "he_thong/modules/review3.js",
+      "drive_id": "1GC9CUpWecxYFTCDD5F5f-wipa7RmoriS",
+      "md5": "5a4e75a4971537e4e3a9ae78c7eb73a4",
+      "sha256": "921d4f9247a3c364778571e7ae33932e76f6cd2c238d3660eb69279e5b4ead9b"
+    },
+    {
+      "path": "he_thong/modules/review4.js",
+      "drive_id": "1psDXfANtgLkoO1F7XTCTcAqWazMObg8_",
+      "md5": "05475862e39b1f15ce89ca9d5ecb658f",
+      "sha256": "81d6be098947768569d948ac78302413f2c231e5f07756e0430a12c34d2f633c"
+    },
+    {
+      "path": "he_thong/modules/unit6.js",
+      "drive_id": "1d8wwP3nuWwPAGI3I6xrfFqQgRSOls96M",
+      "md5": "5bb23195dadb3364501249d7c5ac331c",
+      "sha256": "7e0293256285af469eceacc91180e33a4cfb34b68350546c9beb0b80507d9014"
+    },
+    {
+      "path": "he_thong/modules/unit10.js",
+      "drive_id": "1CzhwLA4RUUl1K6sDrfXGvxQRoFB_XHjL",
+      "md5": "aaac8098556dfd249d98ab62d421b2b5",
+      "sha256": "a9a0bee2d3d8d0bb55a0910d0ca87b95a907ebe82c060e052fe3dc16cca81eac"
+    },
+    {
+      "path": "he_thong/modules/unit5.js",
+      "drive_id": "1BHEncA0map7EUDSd8ekMxfjEjGxASySU",
+      "md5": "aacf7b60e1c79304b8a898d5f5bf01de",
+      "sha256": "b20b50c38b3576cc746379210ccbf200a8828ababff8c7b2f8d4567422319f46"
+    },
+    {
+      "path": "he_thong/modules/unit3.js",
+      "drive_id": "1aQwOTCdDQCHJFBYd26lEiXg7nXfTGrgO",
+      "md5": "4b5c532859b5eab096b0a7cc6f54747d",
+      "sha256": "a5f34056bab0f0f4c39b18fb75741d147d6a65450a98c10a0b7991fcfa354444"
+    },
+    {
+      "path": "he_thong/modules/unit4.js",
+      "drive_id": "1qHZTpWITUIRn2suXnWI3Ga6an0rbd6pN",
+      "md5": "6e550dfbaae40c810bfe69f29262f49d",
+      "sha256": "7ea6a2b06d39e5d19050a38b0cb165cd515ce2621bf61716e6c74ad851e7f87f"
+    },
+    {
+      "path": "he_thong/modules/review1.js",
+      "drive_id": "1uuQ01gKfK4w8faj61dwZRegIspD0V0M0",
+      "md5": "ba3662592b53e893ed5f5c1750ef1e29",
+      "sha256": "5bc67de22dbf1701663a72bbf88b01cc9013d01da6a78c96a67504c2fc97a7c6"
+    },
+    {
+      "path": "he_thong/modules/review2.js",
+      "drive_id": "1-CrI-7veGMT9ctDNjrfCdceDXgoK49h8",
+      "md5": "2cc6ca29c6df834ce5b827c2e010eb4c",
+      "sha256": "a352c6061f597c9920fcb2170a161d87711b23d9e055bed9f8d16eab1d64a437"
+    },
+    {
+      "path": "he_thong/modules/unit1.js",
+      "drive_id": "19rNmidxYUzfdkhRaMuKOn_rIHJxCsgrd",
+      "md5": "3e55a2939c537ab97c5e8feb2e2d7d0b",
+      "sha256": "5f089199d109366612b6a816e2cddd4e1e1ee51e3d2393d4242894a7893e608b"
+    },
+    {
+      "path": "he_thong/modules/unit2.js",
+      "drive_id": "1l199n7BNFVBbKDV0VC4O0iTlWsfry4iv",
+      "md5": "adf4ff51b24abdde2b93673ff81fc09d",
+      "sha256": "35f8a77011e7fe0cc963b6b6c3480ac00a50d716883791e94cb24275388de81a"
+    }
+  ],
+  "learning_hub": {
+    "dictionary_terms": 513,
+    "entries_by_lesson": 669,
+    "vocabulary_lesson_groups": 97,
+    "examples": 513,
+    "grammar_topics": 12,
+    "grammar_practice_questions": 24,
+    "storage": "Separate per role/learner Hub records, existing lesson keys preserved",
+    "external_lookup": "Oxford Advanced Learner’s Dictionary (BrE), Cambridge bilingual links, online only",
+    "pronunciation": "Device English TTS; offline availability depends on installed voices"
+  },
+  "actual_media_inventory": {
+    "image_entries": 258,
+    "distinct_image_data": 251,
+    "svg_entries": 8,
+    "audio_tracks": 88
+  },
+  "release_status": "Local validated package; live Apps Script deployment and real device/LMS verification pending"
 }

@@ -5,26 +5,95 @@ const DEFAULT_SHEET_WEBHOOK='https://script.google.com/macros/s/AKfycbyXCZUb3xQ8
 const SHEET_KEY='els7-canam-sheet-webhook-v1';
 const LEGACY_SHEET_KEYS=['els7-hk1-sheet-webhook-v1','els7-hk2-sheet-webhook-v1'];
 
-/* ---------- 1. TOAST NOTIFICATION TỰ ẨN ---------- */
+/* ---------- 1. TOAST NOTIFICATION TỰ ẨN + QUẢN LÝ FULLSCREEN & IFRAME THỐNG NHẤT ---------- */
+function getLessonDoc(){
+  try{
+    const f=D.getElementById('lesson-frame');
+    return (f&&f.contentDocument&&f.contentDocument.body)?f.contentDocument:null;
+  }catch{return null;}
+}
+function isLessonFullscreen(){
+  const idoc=getLessonDoc();
+  if(idoc&&idoc.fullscreenElement)return true;
+  const f=D.getElementById('lesson-frame');
+  if(D.fullscreenElement&&(D.fullscreenElement===f||D.fullscreenElement.contains?.(f)))return true;
+  return false;
+}
+function getActiveUiDoc(){
+  const idoc=getLessonDoc();
+  return (idoc&&isLessonFullscreen())?idoc:D;
+}
+
+const _lessonDocEnhancers=[];
+function registerLessonEnhancer(fn){
+  if(typeof fn==='function')_lessonDocEnhancers.push(fn);
+}
+function runLessonEnhancers(force=false){
+  const classroom=D.getElementById('classroom');
+  if(classroom&&classroom.hidden&&!force)return;
+  const idoc=getLessonDoc();
+  if(!idoc||!idoc.body)return;
+  if(!force&&idoc.body.dataset.elsUnifiedAttached==='1')return;
+  idoc.body.dataset.elsUnifiedAttached='1';
+  _lessonDocEnhancers.forEach(fn=>{try{fn(idoc);}catch{}});
+}
+(function initUnifiedIframeObserver(){
+  const boot=()=>{
+    const frame=D.getElementById('lesson-frame');
+    if(!frame)return;
+    frame.addEventListener('load',()=>runLessonEnhancers(true));
+    // Chỉ kiểm tra nhẹ khi classroom đang mở và iframe vừa nạp lại nội dung mới (srcdoc)
+    setInterval(()=>{
+      const classroom=D.getElementById('classroom');
+      if(classroom&&classroom.hidden)return;
+      const idoc=getLessonDoc();
+      if(idoc&&idoc.body&&idoc.body.dataset.elsUnifiedAttached!=='1'){
+        runLessonEnhancers(true);
+      }
+    },1200);
+  };
+  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',boot);
+  else boot();
+})();
+
 let toastWrap=null;
-function ensureToastWrap(){
-  if(!toastWrap||!D.body.contains(toastWrap)){
-    toastWrap=D.createElement('div');
-    toastWrap.className='els-toast-wrap';
-    toastWrap.setAttribute('aria-live','polite');
-    D.body.appendChild(toastWrap);
+function ensureToastWrap(targetDoc=D){
+  const doc=targetDoc||D;
+  if(doc===D){
+    if(!toastWrap||!D.body.contains(toastWrap)){
+      toastWrap=D.createElement('div');
+      toastWrap.className='els-toast-wrap';
+      toastWrap.setAttribute('aria-live','polite');
+      D.body.appendChild(toastWrap);
+    }
+    return toastWrap;
   }
-  return toastWrap;
+  let wrap=doc.querySelector('.els-toast-wrap');
+  if(!wrap){
+    wrap=doc.createElement('div');
+    wrap.className='els-toast-wrap';
+    wrap.setAttribute('aria-live','polite');
+    doc.body.appendChild(wrap);
+  }
+  return wrap;
 }
 window.ELS_TOAST=(msg,kind='info',ms=3200)=>{
-  const w=ensureToastWrap();
-  const el=D.createElement('div');
+  const doc=getActiveUiDoc();
+  const w=ensureToastWrap(doc);
+  const el=doc.createElement('div');
   el.className='els-toast '+(kind||'');
   el.textContent=msg;
   w.appendChild(el);
   requestAnimationFrame(()=>el.classList.add('show'));
   setTimeout(()=>{el.classList.remove('show');setTimeout(()=>el.remove(),260)},ms);
 };
+
+// Quản lý đóng đồng bộ các hộp nổi công cụ Giáo viên
+const _popClosers=[];
+function registerPopCloser(fn){_popClosers.push(fn);}
+function closeOtherTeacherPops(exceptFn){
+  _popClosers.forEach(fn=>{if(fn!==exceptFn){try{fn();}catch{}}});
+}
 
 /* ---------- 2. HIỆU ỨNG PHÁO HOA CHÚC MỪNG ---------- */
 window.ELS_FIREWORKS=()=>{
@@ -79,7 +148,7 @@ function autoPickEnglishVoices(){
     const scoreVoice=v=>{
       const n=(v.name||'').toLowerCase(),l=(v.lang||'').toLowerCase();
       let s=0;
-      if(l.startsWith('en-gb'))s+=30;
+      if(/^en[-_]gb/i.test(l))s+=120;
       else if(l.startsWith('en-us'))s+=25;
       else s+=10;
       if(/natural|neural|online|google|samantha|daniel|karen|serena|sonia|libby|aria|guy/.test(n))s+=40;
@@ -89,7 +158,7 @@ function autoPickEnglishVoices(){
     };
     const ranked=[...en].sort((a,b)=>scoreVoice(b)-scoreVoice(a));
     const voiceA=ranked[0]?.name||'';
-    const voiceB=(ranked.find(v=>v.name!==voiceA&&v.lang!==ranked[0]?.lang)||ranked[1]||ranked[0])?.name||voiceA;
+    const voiceB=(ranked.find(v=>v.name!==voiceA&&/^en[-_]gb/i.test(v.lang))||ranked.find(v=>/^en[-_]gb/i.test(v.lang))||ranked[1]||ranked[0])?.name||voiceA;
     ['els7-voice-prefs-v2-student','els7-voice-prefs-v2-teacher'].forEach(k=>{
       try{
         const cur=JSON.parse(localStorage.getItem(k)||'{}');
@@ -112,7 +181,7 @@ function calcProgress(S,cfg){
     const sem=u.semester||'hk1';
     u.lessons.forEach((_,j)=>{
       const k='u'+u.n+'l'+(j+1);
-      const isDone=!!(S.sessions?.[k]?.done&&S.sessions[k].done.length>=totalSteps);
+      const isDone=window.ELS_CLASSROOM?S.sessions?.[k]?.taught===true:!!(S.sessions?.[k]?.done&&S.sessions[k].done.length>=totalSteps);
       if(sem==='hk2'){hk2Total++;if(isDone)hk2Done++;}
       else{hk1Total++;if(isDone)hk1Done++;}
     });
@@ -133,12 +202,14 @@ window.ELS_ENHANCE_HOME=()=>{
     if(!unit)return;
     const sel=card.querySelector('select');
     if(!sel)return;
+    // Xóa thanh tiến độ & huy hiệu cũ trước khi vẽ lại (tránh nhân đôi khi refresh trang chủ)
+    card.querySelectorAll('.els-unit-meta,.els-badge-row').forEach(x=>x.remove());
     // Tính số tiết đã hoàn thành trong Unit
     let doneCount=0;
     unit.lessons.forEach((_,j)=>{
       const k='u'+unit.n+'l'+(j+1);
       const sess=S.sessions?.[k];
-      if(sess&&sess.done&&sess.done.length>=totalSteps)doneCount++;
+      if(window.ELS_CLASSROOM?sess?.taught:sess&&sess.done&&sess.done.length>=totalSteps)doneCount++;
     });
     const pct=Math.round(doneCount*100/Math.max(1,unit.lessons.length));
     // Thanh tiến độ Unit
@@ -159,7 +230,8 @@ window.ELS_ENHANCE_HOME=()=>{
       const visitedSteps=sess?.visited?.length||0;
       badgeRow.innerHTML='';
       const b1=D.createElement('span');
-      if(doneSteps>=totalSteps){b1.className='els-badge els-badge-done';b1.textContent='✓ Hoàn thành';}
+      if(window.ELS_CLASSROOM){b1.className='els-badge '+(sess?.taught?'els-badge-done':sess?'els-badge-doing':'els-badge-todo');b1.textContent=sess?.taught?'✓ Đã dạy xong':sess?'Đang dạy · '+(['Warm-up','Explore','Practice','Application','Wrap-up'][sess.stage||0]):'Chưa dạy';}
+      else if(doneSteps>=totalSteps){b1.className='els-badge els-badge-done';b1.textContent='✓ Hoàn thành';}
       else if(doneSteps>0||visitedSteps>0){b1.className='els-badge els-badge-doing';b1.textContent=`⏳ Đang học (${doneSteps}/${totalSteps} bước)`;}
       else{b1.className='els-badge els-badge-todo';b1.textContent='○ Chưa học';}
       badgeRow.appendChild(b1);
@@ -170,7 +242,11 @@ window.ELS_ENHANCE_HOME=()=>{
         badgeRow.appendChild(b2);
       }
     };
-    sel.addEventListener('change',updateBadge);
+    sel._elsUpdateBadge=updateBadge;
+    if(!sel.dataset.elsBadgeBound){
+      sel.dataset.elsBadgeBound='1';
+      sel.addEventListener('change',()=>sel._elsUpdateBadge?.());
+    }
     updateBadge();
     card.insertBefore(meta,sel);
     sel.insertAdjacentElement('afterend',badgeRow);
@@ -182,9 +258,11 @@ window.ELS_ON_QUIZ_DONE=(quizResult,quizTarget)=>{
   if(!quizResult)return;
   const ratio=quizResult.total?quizResult.score/quizResult.total:0;
   if(ratio>=0.8){
+    window.ELS_PLAY_SFX?.('win');
     window.ELS_FIREWORKS();
     window.ELS_TOAST(`Tuyệt vời! Em đạt ${quizResult.score}/${quizResult.total} câu đúng! 🎉`,'ok',4000);
   }else{
+    window.ELS_PLAY_SFX?.(ratio>=0.5?'correct':'wrong');
     window.ELS_TOAST(`Đã lưu kết quả ${quizResult.score}/${quizResult.total}. Hãy bấm "Luyện lại câu sai" nhé!`,'info',3500);
   }
   // Bổ sung nút Copy Zalo + Nộp Google Sheets ngay trên hộp kết quả quiz
@@ -201,6 +279,7 @@ window.ELS_ON_QUIZ_DONE=(quizResult,quizTarget)=>{
     bSheet.className='els-btn-sheet';
     bSheet.textContent='☁️ Nộp Google Sheets';
     bSheet.onclick=()=>window.ELS_SUBMIT_SHEETS(quizTarget,quizResult);
+    if(teacherMode())return;
     row.append(bZalo,bSheet);
     qr.appendChild(row);
   },30);
@@ -213,9 +292,11 @@ window.ELS_ON_STEP_DONE=(cur,item)=>{
   const key=`u${cur.unit}l${cur.lesson}`;
   if(item.done.length>=total&&lastCelebratedKey!==key){
     lastCelebratedKey=key;
+    window.ELS_PLAY_SFX?.('win');
     window.ELS_FIREWORKS();
     window.ELS_TOAST('Chúc mừng! Đã hoàn thành trọn vẹn tiết học này! 🎉','ok',4000);
   }else{
+    window.ELS_PLAY_SFX?.('correct');
     window.ELS_TOAST(`Đã lưu tiến độ (${item.done.length}/${total} bước)`,'ok',2200);
   }
 };
@@ -265,8 +346,8 @@ async function copyTextSafe(text){
   try{
     const ta=D.createElement('textarea');
     ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
-    D.body.appendChild(ta);ta.select();D.execCommand('copy');ta.remove();
-    return true;
+    D.body.appendChild(ta);ta.select();const ok=D.execCommand('copy');ta.remove();
+    return !!ok;
   }catch{return false;}
 }
 
@@ -278,6 +359,7 @@ window.ELS_COPY_ZALO=async(target)=>{
 
 function getSheetUrl(){
   try{
+    if(!teacherMode()){const linked=assignment?.url;if(linked&&validGatewayUrl(linked))return linked;return (DEFAULT_SHEET_WEBHOOK||'').trim();}
     const direct=localStorage.getItem(SHEET_KEY);
     if(direct&&direct.trim())return direct.trim();
     for(const k of LEGACY_SHEET_KEYS){
@@ -288,77 +370,336 @@ function getSheetUrl(){
   }catch{return DEFAULT_SHEET_WEBHOOK;}
 }
 
+const TEACHER_SHEET_PROFILE_KEY='els7-canam-teacher-sheet-profile-v1';
+let assignment=null;
+
+function getTeacherSheetProfile(){
+  try{
+    const o=JSON.parse(localStorage.getItem(TEACHER_SHEET_PROFILE_KEY)||'null');
+    return (o&&typeof o==='object'&&o.sheetId)?o:null;
+  }catch{return null;}
+}
+function saveTeacherSheetProfile(prof){
+  try{
+    if(!prof)localStorage.removeItem(TEACHER_SHEET_PROFILE_KEY);
+    else localStorage.setItem(TEACHER_SHEET_PROFILE_KEY,JSON.stringify(prof));
+  }catch{throw Error('Không lưu được hồ sơ sổ trên máy.');}
+  window.ELS_ENHANCE_HOME_V2_REFRESH?.();
+}
+function getActiveSheetId(){
+  const isTeacher=(window.ELS_BRIDGE?.ROLE==='teacher'||D.body.dataset.audience==='teacher');
+  if(isTeacher){
+    return getTeacherSheetProfile()?.sheetId||'';
+  }
+  return assignment?.sid||'';
+}
+
+// v15.6: confirmed, versioned HTTPS requests. No JSONP or opaque success.
+const TEACHER_SESSION_KEY='els7-canam-teacher-session-v6';
+const CONFIG_REVS_KEY='els7-canam-config-revisions-v6';
+const CONFIG_BACKUP_KEY='els7-canam-config-backup-v6';
+const gatewayChecks=new Map();
+function validGatewayUrl(v){try{const u=new URL(v);return u.protocol==='https:'&&u.hostname==='script.google.com'&&/^\/macros\/s\/[A-Za-z0-9_-]+\/exec\/?$/.test(u.pathname)&&!u.search&&!u.hash;}catch{return false;}}
+function uid(prefix='r'){return prefix+'_'+(crypto.randomUUID?.().replace(/-/g,'')||Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''));}
+function teacherMode(){return D.body?.dataset.audience==='teacher'||window.ELS_BRIDGE?.ROLE==='teacher';}
+function getTeacherSession(){if(!teacherMode())return null;try{const o=JSON.parse(sessionStorage.getItem(TEACHER_SESSION_KEY)||'null');return o&&o.sheetId===getActiveSheetId()&&o.url===getSheetUrl()&&o.expiresAt>Date.now()?o:null;}catch{return null;}}
+function clearTeacherSession(){try{sessionStorage.removeItem(TEACHER_SESSION_KEY);}catch{}}
+function teacherCredentials(sid){const a=getTeacherSession();if(!a||a.sheetId!==sid)throw Error('AUTH_REQUIRED: Mở Sổ Sheets và xác minh Gmail trước khi đồng bộ.');return {teacherToken:a.teacherToken};}
+async function readGateway(url,opts){
+  const ctrl=new AbortController(),tm=setTimeout(()=>ctrl.abort(),25000);
+  try{const r=await fetch(url,{...opts,credentials:'omit',redirect:'follow',cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('HTTP '+r.status);const o=await r.json();if(o?.gatewayVersion!==6)throw Error('Cổng Google Sheets chưa triển khai bản v6. Không gửi dữ liệu.');return o;}
+  catch(e){if(e?.name==='AbortError')throw Error('Chưa nhận được xác nhận từ máy chủ. Kiểm tra mạng và thử lại.');throw e;}
+  finally{clearTimeout(tm);}
+}
+async function ensureGateway(url){if(!validGatewayUrl(url))throw Error('Đường dẫn Web App phải là HTTPS Google Apps Script /exec.');if((gatewayChecks.get(url)||0)>Date.now()-60000)return;const o=await readGateway(url+'?action=status',{method:'GET'});if(!o.ok)throw Error(o.error||'Cổng chưa sẵn sàng.');gatewayChecks.set(url,Date.now());}
+async function gatewayPost(url,payload){await ensureGateway(url);const res=await readGateway(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});if(!res.ok){if(/^AUTH_REQUIRED/.test(res.error||''))clearTeacherSession();throw Error(res.error||'Máy chủ từ chối lưu dữ liệu.');}return res;}
+async function provisionTeacherSheet(teacherName,email){
+  const url=getSheetUrl();await gatewayPost(url,{action:'request_code',email});
+  const code=prompt('Mã xác minh đã gửi đến Gmail của cô/thầy. Nhập mã trong email (8 ký tự):');
+  if(!code)throw Error('Chưa nhập mã. Có thể thử lại sau 60 giây.');
+  return gatewayPost(url,{action:'verify_teacher',teacher:teacherName,email,code:code.trim()});
+}
+function configRevKey(){return getSheetUrl()+'|'+getActiveSheetId();}
+function readConfigRev(){try{return (JSON.parse(localStorage.getItem(CONFIG_REVS_KEY)||'{}'))[configRevKey()];}catch{return undefined;}}
+function saveConfigRev(rev){const o=JSON.parse(localStorage.getItem(CONFIG_REVS_KEY)||'{}');o[configRevKey()]=rev;localStorage.setItem(CONFIG_REVS_KEY,JSON.stringify(o));}
+function snapshotConfig(){return {classes:window.ELS_CLASSROOM?.snapshot()||loadClasses(),rosters:loadAllClassRosters(),boards:loadCustomBoardMap(),learningHub:window.ELS_HUB?.getTeacherSnapshot?.(),savedAt:new Date().toISOString()};}
+function backupConfig(){const data={...snapshotConfig(),sheetId:getActiveSheetId()};localStorage.setItem(CONFIG_BACKUP_KEY,JSON.stringify(data));return data;}
+function escHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// Allow ordinary lesson formatting; strip scripts, event handlers, external loads and active content from editable boards.
+function safeBoardHtml(html){const t=D.createElement('template');t.innerHTML=String(html||'');const allowed=new Set('DIV SPAN P BR STRONG B I EM U UL OL LI H1 H2 H3 H4 H5 H6 TABLE THEAD TBODY TFOOT TR TD TH COLGROUP COL IMG HR SMALL SUP SUB MARK DEL S CODE PRE BLOCKQUOTE SECTION ARTICLE FIGURE FIGCAPTION FONT'.split(' '));const active=new Set('SCRIPT IFRAME OBJECT EMBED LINK META STYLE FORM INPUT TEXTAREA BUTTON SVG MATH VIDEO AUDIO SOURCE TEMPLATE'.split(' '));for(const el of [...t.content.querySelectorAll('*')]){if(!t.content.contains(el))continue;if(active.has(el.tagName)||el.namespaceURI!=='http://www.w3.org/1999/xhtml'){el.remove();continue;}if(!allowed.has(el.tagName)){el.replaceWith(...el.childNodes);continue;}for(const a of [...el.attributes]){const k=a.name.toLowerCase();if(k==='style'){const copy=D.createElement('span');for(const prop of ['color','background-color','font-size','font-family','font-weight','font-style','text-decoration','text-align','vertical-align','margin','margin-left','padding','padding-left','border','border-color','border-width','border-style','width','max-width','height','line-height','list-style-type']){const v=el.style.getPropertyValue(prop);if(v&&!/[\\@]|url\s*\(|expression\s*\(/i.test(v))copy.style.setProperty(prop,v);}el.removeAttribute('style');if(copy.getAttribute('style'))el.setAttribute('style',copy.getAttribute('style'));}else if(k==='src'){if(!(el.tagName==='IMG'&&/^data:image\/(png|jpeg|webp|gif);base64,/i.test(a.value)))el.removeAttribute(a.name);}else if(!['class','colspan','rowspan','width','height','alt','title','dir','lang','color','face','size','start','type'].includes(k))el.removeAttribute(a.name);}}return t.innerHTML;}
+function sanitizeBoardMap(map){const out={};for(const [k,v] of Object.entries(map||{})){if(/^u\d+l\d+$|^default$/.test(k)&&typeof v==='string')out[k]=safeBoardHtml(v);}return out;}
+function replaceLocalConfig(c){if(!c||!c.classes||!Array.isArray(c.classes.list)||!c.classes.list.length||!c.rosters||typeof c.rosters!=='object'||Array.isArray(c.rosters)||!c.boards||typeof c.boards!=='object'||Array.isArray(c.boards)||!c.classes.list.every(x=>x&&typeof x.name==='string'&&x.name.trim()&&Number.isInteger(x.unit)&&Number.isInteger(x.lesson)&&typeof (x.note||'')==='string')||!Object.values(c.rosters).every(x=>typeof x==='string'))throw Error('Cấu hình tải về không hợp lệ.');if(c.learningHub)window.ELS_HUB?.validateSnapshot(c.learningHub);const tx=window.ELS_CLASSROOM?.planImport(c.classes)||[];const keys=[CLASSES_KEY,ROSTERS_BY_CLASS_KEY,BOARD_CUSTOM_KEY,...tx.map(x=>x[0])],old=keys.map(k=>localStorage.getItem(k));try{localStorage.setItem(CLASSES_KEY,JSON.stringify(c.classes));localStorage.setItem(ROSTERS_BY_CLASS_KEY,JSON.stringify(c.rosters));localStorage.setItem(BOARD_CUSTOM_KEY,JSON.stringify(sanitizeBoardMap(c.boards)));for(const [k,_,v] of tx)localStorage.setItem(k,v);if(c.learningHub)window.ELS_HUB?.mergeTeacherSnapshot(c.learningHub);window.ELS_CLASSROOM?.activateCurrent();}catch(e){keys.forEach((k,i)=>{try{if(old[i]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[i]);}catch{}});throw Error('Bộ nhớ máy không đủ. Đã cố gắng giữ lại dữ liệu cũ.');}}
+
+// v15.9. Only teacher milestones are sent automatically. Store neither OTP nor token here.
+const progressSync=(()=>{
+ const prefix='els7-teaching-sync-v159:',isReady=()=>teacherMode()&&window.ELS_TEACHER_AUTH&&window.ELS_CLASSROOM?.mode==='real'&&window.ELS_BRIDGE;
+ let running=false,timer,delay=5000,notice='',warning=false;
+ const current=()=>prefix+configRevKey();
+ const read=k=>JSON.parse(localStorage.getItem(k)||'{}');
+ const write=(k,o)=>localStorage.setItem(k,JSON.stringify(o));
+ const fmt=t=>new Date(t).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'});
+ function display(){
+  if(!teacherMode()||!window.ELS_TEACHER_AUTH)return;
+  const sid=getActiveSheetId();let q={};try{q=read(current())}catch{notice='Không đọc được trạng thái đồng bộ trên máy.';warning=true}
+  const offline=!navigator.onLine, auth=!!getTeacherSession();
+  let label=!sid?'Chỉ lưu trên máy · Kết nối Sheets':q.blocked?'Hai máy có bản khác nhau · Mở sổ để kiểm tra':offline?'Ngoại tuyến · Đã lưu trên máy':!auth?'Xác minh Gmail để đồng bộ':q.dirty?(q.enabled||q.full?'Chờ gửi tiến độ':'Có thay đổi trên máy · Chọn Lưu lên Sheets'):!q.enabled?(q.at?'Đã tắt tự lưu · Lưu thủ công':'Chưa bật tự lưu · Lưu lên Sheets lần đầu'):q.view===false?'Đã lưu cấu hình · Bảng tiến độ chưa cập nhật':'Tự lưu tiến độ đang bật';
+  if(running)label='Đang đồng bộ…';
+  if(q.at)label+=' · Lần đồng bộ '+fmt(q.at);
+  const status=D.getElementById('tc-cloud');
+  if(status){status.textContent='☁ '+(warning&&notice&&!running?notice:label);status.dataset.warn=String(!!(warning||q.blocked||q.dirty||q.view===false));}
+  const el=D.getElementById('els-sh-sync-st');
+  if(el){el.textContent=notice||label;el.style.color=warning||q.blocked?'#983e13':'#126255';}
+  for(const id of ['els-sh-sync-up','els-sh-sync-down','els-sh-unlink','els-sh-auth','els-sh-restore','els-sheet-save']){
+    const b=D.getElementById(id);if(b)b.disabled=running;
+  }
+  const auto=D.getElementById('els-auto');
+  if(auto){auto.checked=!!q.enabled;auto.disabled=running||!sid;}
+ }
+ function show(s='',warn=false){notice=s;warning=warn;display();}
+ function schedule(ms=900){clearTimeout(timer);timer=setTimeout(()=>sync('auto'),ms);}
+ function changed(){
+  if(!isReady()||!getActiveSheetId())return;
+  try{const k=current(),q=read(k);q.dirty=uid('change');write(k,q);show();if(q.enabled&&!q.blocked)schedule();}
+  catch{show('Không lưu được trạng thái chờ. Hãy kiểm tra dung lượng máy.',true);}
+ }
+ function resume(){display();if(!isReady()||!getActiveSheetId())return;
+  try{const q=read(current());if((q.enabled||q.full)&&q.dirty&&!q.blocked)schedule();}catch{}
+ }
+ function toggle(on){
+  try{const k=current(),q=read(k);if(on&&!q.at){show('Bấm Lưu lên Sheets lần đầu để bật tự lưu.',true);return}
+    q.enabled=on;if(!on)delete q.full;write(k,q);show(on?'Đã bật tự lưu tiến độ.':'Đã tắt tự lưu. Cô vẫn có thể bấm Lưu lên Sheets.');if(on)resume();}
+  catch(e){show(e.message,true)}
+ }
+ async function sync(kind){
+  if(!isReady()||running)return;
+  const auto=kind==='auto',down=kind==='down',k=current(),sid=getActiveSheetId(),url=getSheetUrl();
+  if(!sid){if(!auto)show('Hãy kết nối sổ và xác minh Gmail trước.',true);return;}
+  const assertSame=()=>{if(!isReady()||k!==current()||!getTeacherSession())throw Error('Phiên đã đổi. Kiểm tra lại sổ và xác minh Gmail.');};
+  let again=false;
+  try{
+   let q=read(k);
+   if(auto&&((!q.enabled&&!q.full)||!q.dirty||q.blocked||!navigator.onLine||!getTeacherSession())){display();return}
+   if(!down&&!auto){q.dirty=q.dirty||uid('manual');q.full=true;write(k,q);}
+   if(!navigator.onLine)throw Error(down?'Cần mạng để tải cấu hình.':'Đã giữ trên máy. Mở ứng dụng khi có mạng để gửi tiếp.');
+   if(!getTeacherSession())throw Error('Chọn Xác minh Gmail rồi lưu lại. Dữ liệu vẫn ở máy này.');
+   const auth=teacherCredentials(sid),base=readConfigRev(),start=q.dirty;
+   running=true;show('Đang đối chiếu với Google Sheets…');
+   const remote=await gatewayPost(url,{action:'get_config',sheetId:sid,...auth});assertSame();
+   if(typeof remote.revision!=='string'||(!remote.empty&&!remote.config))throw Error('Chưa nhận đủ thông tin từ sổ.');
+   q=read(k);
+   if(q.pending&&remote.revision===q.pending.rev){
+    saveConfigRev(remote.revision);q.at=Date.now();q.view=false;q.enabled=q.enabled!==false;
+    if(q.pending.change===q.dirty){delete q.dirty;delete q.full;}
+    delete q.pending;delete q.blocked;write(k,q);
+    if(!down&&!q.dirty){show('Đã kiểm tra lại bản lưu trên Sheets. Mở trang Tiến độ để kiểm tra bảng.',false);return;}
+   }
+   if(down){
+    if(remote.empty){show('Sổ chưa có tiến độ. Hãy lưu từ máy có dữ liệu trước.',true);return;}
+    if(window.ELS_BRIDGE.getCurrent())throw Error('Về bảng tiến độ trước khi tải.');
+    if(start!==q.dirty||read(k).dirty!==q.dirty)throw Error('Dữ liệu vừa thay đổi. Hãy kiểm tra lại.');
+    if(!confirm((q.dirty?'Có thay đổi trên máy chưa gửi. ':'')+'Tải bản trên sổ về máy này? Danh sách lớp, lời nhắc và bảng ghi bài sẽ theo bản trên sổ. Mốc dạy được gộp theo thời gian. Ứng dụng giữ một bản dự phòng trên máy.')){show('Đã hủy tải.');return;}
+    backupConfig();replaceLocalConfig(remote.config);saveConfigRev(remote.revision);
+    write(k,{at:Date.now(),enabled:q.enabled!==false});window.ELS_ENHANCE_HOME_V2_REFRESH?.();show('✓ Đã tải cấu hình và mốc dạy. Có thể khôi phục bản trước.');return;
+   }
+   if((readConfigRev()??'')!==remote.revision||(base===undefined&&!remote.empty&&readConfigRev()===undefined)||q.blocked){
+    q.blocked=true;write(k,q);show('Sổ có bản khác. Đã dừng gửi để giữ cả hai bản. Kiểm tra lời nhắc trước khi tải về.',true);return;
+   }
+   if(auto&&!q.full&&!q.enabled)return;
+   if(q.dirty!==start){again=true;show('Đang chờ thay đổi mới nhất.');return;}
+   if(auto&&!q.full&&remote.empty){q.enabled=false;write(k,q);show('Sổ chưa có bản gốc. Dùng nút Lưu lên Sheets để khởi tạo.',true);return;}
+   const full=!auto||!!q.full;
+   let cfg;
+   if(full){cfg=backupConfig();delete cfg.sheetId;cfg.boards=sanitizeBoardMap(cfg.boards);}
+   else {cfg={...remote.config,classes:window.ELS_CLASSROOM.snapshot(),savedAt:new Date().toISOString()};}
+   if(!cfg.classes?.list?.length)throw Error('Chưa có danh sách lớp hợp lệ.');
+   const rev=uid('cfg');q.pending={change:start,rev};write(k,q);
+   show('Đang gửi '+cfg.classes.list.length+' lớp lên Sheets…');
+   const res=await gatewayPost(url,{type:'teacher_config',sheetId:sid,...auth,baseRevision:remote.revision,configRevision:rev,config:cfg});
+   assertSame();if(res.revision!==rev)throw Error('Chưa xác nhận đúng phiên bản.');
+   const latest=read(k);
+   if(latest.pending?.rev!==rev){again=true;show('Có cửa sổ khác đang lưu. Cần đối chiếu lại.',true);return;}
+   saveConfigRev(rev);delete latest.pending;delete latest.blocked;
+   if(latest.dirty===start){delete latest.dirty;delete latest.full;}else again=true;
+   latest.at=Date.now();latest.view=res.progress===true;latest.enabled=latest.enabled!==false;
+   write(k,latest);delay=5000;
+   show(latest.view?'✓ Đã lưu '+cfg.classes.list.length+' lớp vào TienDo_GiangDay · '+fmt(latest.at):'Đã lưu cấu hình. Bảng TienDo_GiangDay chưa được xác nhận. Kiểm tra cổng Apps Script.',!latest.view);
+  }catch(e){
+   const msg=String(e.message||e);
+   if(/CONFIG_CONFLICT/.test(msg)){try{write(k,{...read(k),blocked:true})}catch{}show('Sổ đã thay đổi trên máy khác. Đã dừng ghi đè.',true);}
+   else if(/AUTH_REQUIRED/.test(msg))show('Phiên đã hết hạn. Chọn Xác minh Gmail để tiếp tục.',true);
+   else {show(msg,true);if(!down&&/fetch|network|mạng|HTTP 5|chưa nhận được/i.test(msg)&&navigator.onLine){schedule(delay);delay=Math.min(180000,delay*2);}}
+  }finally{running=false;display();if(again)schedule();}
+ }
+ if(D.body?.dataset.audience==='teacher'){
+  window.addEventListener('online',()=>{show();resume()});window.addEventListener('offline',()=>show());
+  window.addEventListener('storage',e=>{if(e.key?.startsWith(prefix))display()});
+  D.addEventListener('visibilitychange',()=>{if(!D.hidden)resume()});
+  window.addEventListener('els-teacher-unlocked',()=>setTimeout(resume,800));
+  window.addEventListener('load',()=>setTimeout(resume,800));
+ }
+ return {sync,changed,display,resume,toggle,show};
+})();
+if(D.body?.dataset.audience==='teacher')window.ELS_PROGRESS=progressSync;
+
 window.ELS_CONFIG_SHEETS=()=>{
-  const cur=getSheetUrl();
+  if(!teacherMode()){window.ELS_TOAST('Chức năng này dành cho giáo viên. Học sinh mở link thu bài được gửi.','warn');return;}
+  const curUrl=getSheetUrl();
+  const prof=getTeacherSheetProfile();
   const dlg=D.createElement('dialog');
-  dlg.style.cssText='max-width:520px;width:92vw;border:1px solid #cbd9d3;border-radius:14px;padding:18px;font-family:system-ui,Arial,sans-serif';
-  dlg.innerHTML=`<h3 style="margin:0 0 8px">☁️ Kết nối Google Sheets thu bài</h3>
-    <p style="font-size:14px;color:#4f635e;margin:0 0 10px">Dán đường dẫn Web App Google Apps Script (xem tệp <code>he_thong/GoogleSheets_ThuBai.gs</code> trong gói). Để trống nếu chỉ lưu ngoại tuyến.</p>
-    <input id="els-sheet-in" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${cur.replace(/"/g,'&quot;')}" style="width:100%;padding:9px 11px;border:1px solid #b9cbc4;border-radius:8px;font-size:14px">
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
-      <button id="els-sheet-cancel" style="padding:8px 14px;border-radius:8px;border:1px solid #cbd9d3;background:#f4f7f5;cursor:pointer">Đóng</button>
-      <button id="els-sheet-save" style="padding:8px 14px;border-radius:8px;border:none;background:#187e78;color:#fff;font-weight:700;cursor:pointer">Lưu địa chỉ</button>
-    </div>`;
+  dlg.style.cssText='max-width:540px;width:94vw;border:1px solid #cbd9d3;border-radius:16px;padding:0;overflow:hidden;font-family:"Segoe UI",system-ui,Arial,sans-serif;color:#1d3532';
+
+  function escA(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+  function renderDialog(){
+    const p=getTeacherSheetProfile();
+    const u=getSheetUrl();
+    dlg.innerHTML=`
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:linear-gradient(135deg,#187e78,#125c58);color:#fff">
+        <h3 style="margin:0;font-size:17px">☁️ Sổ Google Sheets của tôi</h3>
+        <button id="els-sh-close" type="button" style="border:none;background:rgba(255,255,255,.16);color:#fff;width:30px;height:30px;border-radius:8px;font-size:18px;cursor:pointer">×</button>
+      </div>
+      <div style="padding:16px 18px;max-height:78vh;overflow:auto">
+        ${p?`
+          <div style="background:#e7f7ef;border:1.5px solid #9ad9b8;border-radius:12px;padding:13px 14px;margin-bottom:14px">
+            <div style="font-weight:800;color:#115e3b;font-size:15px;margin-bottom:4px">${getTeacherSession()?'✓ Đã xác minh sổ riêng của':'Sổ đã lưu (cần xác minh Gmail):'} ${escA(p.teacherName)}</div>
+            <div style="font-size:13px;color:#275346;margin-bottom:10px">Gmail nhận quyền chỉnh sửa: <strong>${escA(p.email)}</strong><br>Mọi bài kiểm tra từ nút <strong>🔗 Chép link HS</strong> và lượt đẩy <strong>📊 Sổ ghi nhận</strong> sẽ tự lưu vào sổ này.</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <a href="${escA(p.sheetUrl)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:9px;background:#15803d;color:#fff;font-weight:750;font-size:14px;text-decoration:none">📊 Mở Google Sheets của tôi ↗</a>
+              <button id="els-sh-auth" type="button" style="padding:9px 12px;border-radius:9px;border:1px solid #b9d2ca;background:#fff;color:#125c58;font-weight:700;font-size:13px;cursor:pointer">${getTeacherSession()?'🔐 Xác minh lại':'🔐 Xác minh Gmail'}</button>
+              <button id="els-sh-unlink" type="button" style="padding:9px 12px;border-radius:9px;border:1px solid #b9d2ca;background:#fff;color:#415b56;font-weight:700;font-size:13px;cursor:pointer">🔄 Đổi / Tạo sổ khác</button>
+            </div>
+          </div>
+        `:`
+          <div style="background:#f3faf8;border:1.5px solid #b8dcd2;border-radius:12px;padding:14px;margin-bottom:14px">
+            <div style="font-weight:800;color:#125c58;font-size:15px;margin-bottom:4px">✨ Cấp sổ Google Sheets riêng chỉ với 1 chạm</div>
+            <p style="font-size:13.5px;color:#415b56;margin:0 0 11px;line-height:1.45">Nhập Tên và Gmail đã được cấp quyền, xác minh bằng mã gửi qua email. Hệ thống sẽ kết nối lại sổ cũ hoặc tạo sổ riêng mới.</p>
+            <div style="display:grid;gap:9px;margin-bottom:11px">
+              <label style="font-size:13px;font-weight:700">Tên giáo viên:
+                <input id="els-sh-tname" type="text" placeholder="VD: Cô Lan / Thầy Nam" style="display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #b9cbc4;border-radius:8px;font-size:14px;box-sizing:border-box">
+              </label>
+              <label style="font-size:13px;font-weight:700">Gmail nhận sổ trên Google Drive:
+                <input id="els-sh-email" type="email" placeholder="VD: colan@gmail.com" style="display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #b9cbc4;border-radius:8px;font-size:14px;box-sizing:border-box">
+              </label>
+            </div>
+            <div id="els-sh-status" style="font-size:13px;min-height:18px;margin-bottom:8px;color:#b91c1c"></div>
+            <button id="els-sh-create" type="button" style="width:100%;padding:10px 14px;border-radius:10px;border:none;background:#187e78;color:#fff;font-weight:800;font-size:14.5px;cursor:pointer">✨ Tạo &amp; Mở Google Sheets của tôi</button>
+          </div>
+        `}
+        <div style="background:#f7fbfa;border:1.5px solid #c6dfd8;border-radius:12px;padding:12px 14px;margin-bottom:14px">
+          <div style="font-weight:800;color:#125c58;font-size:14px;margin-bottom:4px">🔄 Đồng bộ tiến độ giảng dạy</div>
+          <p style="font-size:12.5px;color:#4f635e;margin:0 0 9px;line-height:1.45">Lần đầu, chọn Lưu lên Sheets trên máy có tiến độ. Máy khác chọn Tải về máy này. Nút Lưu gửi cả danh sách học sinh, bảng ghi bài và nhật ký.</p>
+          <div id="els-sh-sync-st" role="status" style="margin:6px 0 10px;line-height:1.45;font-weight:700;font-size:14px"></div>
+          <label style="display:block;margin:8px 0"><input type="checkbox" id="els-auto"> Tự lưu mốc dạy và lời nhắc sau lần đồng bộ đầu</label>
+          <p style="font-size:12px">Khi có mạng, mở lại bản giáo viên và xác minh Gmail nếu được yêu cầu.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button id="els-sh-sync-up" type="button" style="padding:8px 12px;border-radius:9px;border:none;background:#187e78;color:#fff;font-weight:750;font-size:13px;cursor:pointer">☁️ Lưu lên Sheets</button>
+            <button id="els-sh-sync-down" type="button" style="padding:8px 12px;border-radius:9px;border:1.5px solid #187e78;background:#fff;color:#187e78;font-weight:750;font-size:13px;cursor:pointer">📥 Tải về máy này</button>
+          </div>
+          <button id="els-sh-restore" type="button" style="margin-top:6px;background:none;border:none;color:#146b66;text-decoration:underline;cursor:pointer;font-size:12px">Khôi phục cấu hình trước lần đồng bộ gần nhất</button>
+          <button id="els-sh-queue-backup" type="button" style="margin-top:6px;background:none;border:none;color:#146b66;text-decoration:underline;cursor:pointer;font-size:12px">Tải dữ liệu chờ (.json)</button>
+
+        </div>
+        <details style="border:1px solid #dce6e2;border-radius:10px;padding:9px 12px;background:#fafcfb">
+          <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#4f635e">⚙️ Cài đặt nâng cao (Quản trị viên / Đổi link Web App)</summary>
+          <p style="font-size:12.5px;color:#5a6965;margin:8px 0 6px">Đường dẫn Web App trung tâm (<code>he_thong/GoogleSheets_ThuBai.gs</code> v6):</p>
+          <input id="els-sheet-in" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${escA(u)}" style="width:100%;padding:8px 10px;border:1px solid #b9cbc4;border-radius:8px;font-size:13px;box-sizing:border-box">
+          <div style="display:flex;justify-content:flex-end;margin-top:8px">
+            <button id="els-sheet-save" type="button" style="padding:7px 12px;border-radius:8px;border:none;background:#187e78;color:#fff;font-weight:700;font-size:13px;cursor:pointer">Lưu địa chỉ Web App</button>
+          </div>
+        </details>
+      </div>`;
+
+    dlg.querySelector('#els-sh-close').onclick=()=>{dlg.close();dlg.remove();};
+    dlg.querySelector('#els-sheet-save').onclick=()=>{
+      const v=dlg.querySelector('#els-sheet-in').value.trim();
+      if(v&&!validGatewayUrl(v)){window.ELS_TOAST('Đường dẫn Web App không hợp lệ.','warn');return;}
+      if(v!==getSheetUrl())clearTeacherSession();
+      try{localStorage.setItem(SHEET_KEY,v);}catch{window.ELS_TOAST('Không lưu được địa chỉ Web App.','warn');return;}
+      window.ELS_TOAST(v?'Đã lưu địa chỉ Web App trung tâm!':'Đã xóa địa chỉ Web App.','ok');
+    };
+
+    const status=()=>dlg.querySelector('#els-sh-sync-st');
+    function showStatus(msg,ok=false){const st=status();if(st){st.style.color=ok?'#15803d':'#b91c1c';st.textContent=msg;}}
+    function adoptProfile(res){if(!res.sheetId||!res.teacherToken||!res.expiresAt)throw Error('Máy chủ chưa cấp phiên xác minh v6.');const saved={sheetId:res.sheetId,sheetUrl:res.sheetUrl,teacherName:res.teacherName,email:res.email};const old=getTeacherSheetProfile();if(old?.sheetId&&old.sheetId!==saved.sheetId&&!confirm('Chuyển sang sổ khác? Dữ liệu đang lưu trên máy vẫn được giữ. Không tự chuyển các lượt chờ sang sổ mới.'))throw Error('Đã hủy đổi sổ.');saveTeacherSheetProfile(saved);sessionStorage.setItem(TEACHER_SESSION_KEY,JSON.stringify({sheetId:saved.sheetId,url:getSheetUrl(),teacherToken:res.teacherToken,expiresAt:res.expiresAt}));}
+    dlg.querySelector('#els-sh-auth')?.addEventListener('click',async ev=>{const btn=ev.currentTarget,p=getTeacherSheetProfile();btn.disabled=true;try{const res=await provisionTeacherSheet(p.teacherName,p.email);adoptProfile(res);window.ELS_TOAST('Đã xác minh sổ giáo viên.','ok');renderDialog();progressSync.resume();window.ELS_SYNC_QUEUE(true);}catch(e){window.ELS_TOAST(e.message||'Chưa xác minh được Gmail.','warn',5500);}finally{btn.disabled=false;}});
+    dlg.querySelector('#els-sh-sync-up').onclick=()=>progressSync.sync('up');
+    dlg.querySelector('#els-sh-sync-down').onclick=()=>progressSync.sync('down');
+    dlg.querySelector('#els-auto').onchange=e=>progressSync.toggle(e.target.checked);
+    progressSync.show();
+    dlg.querySelector('#els-sh-queue-backup').onclick=()=>{try{const items=getSheetQueue().filter(x=>x.payload?.type==='class_eval');if(!items.length){showStatus('Không có lượt ghi nhận đang chờ.',true);return;}const u=URL.createObjectURL(new Blob([JSON.stringify(items,null,2)],{type:'application/json'})),a=D.createElement('a');a.href=u;a.download='ELS7_GhiNhan_ChoDongBo.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);}catch(e){showStatus(e.message);}};
+    dlg.querySelector('#els-sh-restore').onclick=()=>{try{const b=JSON.parse(localStorage.getItem(CONFIG_BACKUP_KEY)||'null');if(!b||b.sheetId!==getActiveSheetId())throw Error('Không có bản cấu hình dự phòng của sổ này.');if(!confirm('Khôi phục bản dự phòng trên máy? Chưa thay đổi dữ liệu trên Sheets.'))return;replaceLocalConfig(b);progressSync.toggle(false);progressSync.changed();window.ELS_ENHANCE_HOME_V2_REFRESH?.();showStatus('✓ Đã khôi phục cấu hình trên máy.',true);}catch(e){showStatus(e.message||'Không khôi phục được.');}};
+    dlg.querySelector('#els-sh-unlink')?.addEventListener('click',()=>{if(!confirm('Ngắt kết nối sổ? Dữ liệu trên máy và Google Sheets không bị xóa.'))return;const a=getTeacherSession();if(a)gatewayPost(a.url,{action:'logout',sheetId:a.sheetId,teacherToken:a.teacherToken}).catch(()=>{});clearTeacherSession();saveTeacherSheetProfile(null);renderDialog();});
+
+    dlg.querySelector('#els-sh-create')?.addEventListener('click',async()=>{
+      const tName=(dlg.querySelector('#els-sh-tname').value||'').trim();
+      const email=(dlg.querySelector('#els-sh-email').value||'').trim();
+      const stEl=dlg.querySelector('#els-sh-status');
+      const btn=dlg.querySelector('#els-sh-create');
+      if(!tName){stEl.textContent='Vui lòng nhập tên giáo viên.';return;}
+      if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){stEl.textContent='Vui lòng nhập địa chỉ Gmail hợp lệ.';return;}
+      if(!navigator.onLine){stEl.textContent='Cần kết nối Internet để tạo sổ Google Sheets lần đầu.';return;}
+
+      btn.disabled=true;
+      btn.textContent='⏳ Đang xác minh Gmail…';
+      stEl.style.color='#146b66';
+      stEl.textContent='Kiểm tra email để nhận mã xác minh.';
+
+      try{
+        const res=await provisionTeacherSheet(tName,email);
+        if(!res||!res.ok||!res.sheetId){
+          throw new Error(res?.error||'Cổng Apps Script chưa cập nhật v6 hoặc chưa xác minh Gmail.');
+        }
+        adoptProfile(res);
+        progressSync.resume();window.ELS_SYNC_QUEUE(true);
+        window.ELS_PLAY_SFX?.('win');
+        window.ELS_TOAST(res.existed?'✓ Đã tìm thấy và kết nối lại sổ Google Sheets cũ của bạn!':'🎉 Đã tạo xong sổ Google Sheets riêng và chia sẻ vào Drive của bạn!','ok',4500);
+        renderDialog();
+      }catch(err){
+        btn.disabled=false;
+        btn.textContent='✨ Tạo & Mở Google Sheets của tôi';
+        stEl.style.color='#b91c1c';
+        stEl.textContent='Không tạo được sổ tự động: '+(err?.message||'Kiểm tra cổng Apps Script v6, quyền email và kết nối mạng.');
+      }
+    });
+  }
+
   D.body.appendChild(dlg);
-  dlg.querySelector('#els-sheet-cancel').onclick=()=>{dlg.close();dlg.remove()};
-  dlg.querySelector('#els-sheet-save').onclick=()=>{
-    const v=dlg.querySelector('#els-sheet-in').value.trim();
-    try{localStorage.setItem(SHEET_KEY,v);}catch{}
-    window.ELS_TOAST(v?'Đã lưu địa chỉ Google Sheets thu bài!':'Đã xóa địa chỉ Google Sheets.','ok');
-    dlg.close();dlg.remove();
-  };
+  renderDialog();
   dlg.showModal();
 };
 
 const QUEUE_KEY='els7-canam-sheet-queue-v1';
 let isSyncingQueue=false;
-
-function getSheetQueue(){
-  try{const arr=JSON.parse(localStorage.getItem(QUEUE_KEY)||'[]');return Array.isArray(arr)?arr:[];}catch{return [];}
-}
-function saveSheetQueue(arr){
-  try{localStorage.setItem(QUEUE_KEY,JSON.stringify(arr));}catch{}
-  window.ELS_UPDATE_NET_BADGE?.();
-}
+function getSheetQueue(){try{const raw=localStorage.getItem(QUEUE_KEY),arr=JSON.parse(raw||'[]');if(!Array.isArray(arr))throw Error('Dữ liệu hàng đợi không hợp lệ');return arr;}catch(e){throw Error('Không đọc được hàng đợi trên máy. Không xóa dữ liệu; hãy sao lưu bộ nhớ ứng dụng.');}}
+function roleQueue(){return getSheetQueue().filter(item=>teacherMode()===(item?.payload?.type==='class_eval'));}
+function pendingCount(){try{return roleQueue().length;}catch{return 0;}}
+function saveSheetQueue(arr){localStorage.setItem(QUEUE_KEY,JSON.stringify(arr));window.ELS_UPDATE_NET_BADGE?.();}
 function enqueueSheetPayload(url,payload){
-  const q=getSheetQueue();
-  q.push({id:'q_'+Date.now()+'_'+Math.random().toString(36).slice(2,7),url,payload,createdAt:new Date().toISOString()});
-  saveSheetQueue(q);
-  return q.length;
+  const q=getSheetQueue();const id=payload.submissionId||uid('q');const safe={...payload};delete safe.teacherToken;
+  if(!q.some(x=>x.id===id&&x.url===url&&x.payload?.sheetId===safe.sheetId))q.push({id,url,payload:safe,createdAt:new Date().toISOString()});
+  saveSheetQueue(q);return pendingCount();
 }
-
+function removeQueueItem(item){const q=getSheetQueue();saveSheetQueue(q.filter(x=>!(x.id===item.id&&x.url===item.url&&x.payload?.sheetId===item.payload?.sheetId)));}
+function markConfirmedRecords(ids,sid){if(!teacherMode())return;const set=new Set(ids||[]),all=loadClassEvalLogs();all.forEach(x=>{if(set.has(x.id)){x.synced=true;x.syncedSheetId=sid;}});saveClassEvalLogs(all);}
+async function sendQueueItem(item){const p={...item.payload};if(!p.sheetId)throw Error('Lượt cũ chưa có mã sổ; cần giữ lại để đối chiếu thủ công.');if(p.type==='class_eval'){if(!teacherMode()||item.url!==getSheetUrl()||p.sheetId!==getActiveSheetId())throw Error('Lượt ghi nhận thuộc sổ giáo viên khác.');Object.assign(p,teacherCredentials(p.sheetId));}else{if(teacherMode())throw Error('Lượt nộp của học sinh cần gửi từ giao diện học sinh.');p.type='student_submission';p.submissionId=p.submissionId||item.id;}
+  const res=await gatewayPost(item.url,p);
+  if(p.type==='class_eval'){const confirmed=new Set(res.recordIds||[]);if(!(p.records||[]).every(r=>confirmed.has(r.id)))throw Error('Máy chủ chưa xác nhận đầy đủ lượt ghi nhận.');markConfirmedRecords(res.recordIds,p.sheetId);}
+  else if(res.submissionId!==p.submissionId)throw Error('Máy chủ chưa xác nhận đúng mã lượt nộp.');
+  removeQueueItem(item);return res;
+}
 window.ELS_SYNC_QUEUE=async(silent=false)=>{
   if(isSyncingQueue)return;
-  const q=getSheetQueue();
-  if(!q.length){
-    if(!silent)window.ELS_TOAST('Không có kết quả nào đang chờ đồng bộ.','info',2200);
-    return;
-  }
-  if(!navigator.onLine){
-    if(!silent)window.ELS_TOAST(`Thiết bị đang ngoại tuyến. Còn ${q.length} kết quả đang chờ tự gửi khi có mạng!`,'warn',3400);
-    return;
-  }
-  isSyncingQueue=true;
-  window.ELS_UPDATE_NET_BADGE?.(true);
-  const remain=[];
-  let sent=0;
-  for(const item of q){
-    try{
-      await fetch(item.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(item.payload)});
-      sent++;
-    }catch{
-      remain.push(item);
-    }
-  }
-  saveSheetQueue(remain);
-  isSyncingQueue=false;
-  window.ELS_UPDATE_NET_BADGE?.(false);
-  if(sent>0){
-    window.ELS_TOAST(`☁️ Đã tự động đồng bộ ${sent} kết quả chờ lên Google Sheets!`,'ok',4200);
-  }else if(!silent&&remain.length){
-    window.ELS_TOAST(`Chưa gửi được ${remain.length} kết quả chờ. Sẽ tự thử lại khi mạng ổn định.`,'warn',3600);
-  }
+  let q;try{q=roleQueue();}catch(e){window.ELS_TOAST(e.message,'warn');return;}
+  if(!q.length){if(!silent)window.ELS_TOAST('Không có kết quả chờ đồng bộ.','info');return;}
+  if(!navigator.onLine){if(!silent)window.ELS_TOAST(`Đang ngoại tuyến · ${q.length} gói chờ xác nhận.`,'warn');return;}
+  isSyncingQueue=true;window.ELS_UPDATE_NET_BADGE?.(true);let sent=0,lastError='';
+  try{for(const item of q){try{await sendQueueItem(item);sent++;}catch(e){lastError=e.message||'Chưa xác nhận';}}}
+  finally{isSyncingQueue=false;window.ELS_UPDATE_NET_BADGE?.(false);}
+  if(sent)window.ELS_TOAST(`✓ Máy chủ đã xác nhận ${sent} gói dữ liệu.`,'ok',4200);
+  if(lastError&&!silent)window.ELS_TOAST('Còn dữ liệu chờ: '+lastError,'warn',6500);
 };
+const attemptIds=new WeakMap();
+function stableAttemptId(quizResult){if(quizResult&&typeof quizResult==='object'){if(/^sub_[a-f0-9]{32}$/.test(quizResult.elsSubmissionId||''))return quizResult.elsSubmissionId;if(!attemptIds.has(quizResult))attemptIds.set(quizResult,uid('sub'));const id=attemptIds.get(quizResult);quizResult.elsSubmissionId=id;window.ELS_BRIDGE?.save?.();return id;}return uid('sub');}
 
 window.ELS_SUBMIT_SHEETS=async(target,quizResult)=>{
   const url=getSheetUrl();
@@ -367,10 +708,51 @@ window.ELS_SUBMIT_SHEETS=async(target,quizResult)=>{
     window.ELS_CONFIG_SHEETS();
     return;
   }
+  const sid=getActiveSheetId();
+  const studentLinked=!!assignment;
+  if(teacherMode()||!sid||!studentLinked){window.ELS_TOAST(teacherMode()?'Chỉ học sinh nộp bài kiểm tra từ giao diện HS.':'Chưa có sổ thu bài. Hãy mở đường link do giáo viên gửi.','warn',5000);return;}
   const br=window.ELS_BRIDGE||window.ELS_HK1_BRIDGE;
   const S=br?.getState()||{};
-  if(!S.name||!S.className){
-    window.ELS_TOAST('Em hãy nhập Họ tên và Lớp ở trang chủ trước khi nộp bài nhé!','warn',3600);
+  if(!String(S.name||'').trim()||!String(S.className||'').trim()){
+    const filled=await new Promise(resolve=>{
+      const dlg=D.createElement('dialog');
+      dlg.style.cssText='max-width:420px;width:92vw;border:1px solid #cbd9d3;border-radius:14px;padding:18px;font-family:system-ui,Arial,sans-serif;color:#1b2d29';
+      dlg.innerHTML=`<h3 style="margin:0 0 6px;color:#146b66">👤 Nhập thông tin trước khi nộp bài</h3>
+        <p style="font-size:13.5px;color:#4f635e;margin:0 0 12px">Điền Họ tên và Lớp một lần để giáo viên ghi nhận đúng điểm của em (hệ thống tự lưu cho các lần sau).</p>
+        <div style="display:grid;gap:10px">
+          <label style="font-size:13.5px;font-weight:700">Họ và tên:
+            <input id="els-sub-name" type="text" placeholder="VD: Nguyễn Minh Anh" value="${escHtml(S.name)}" style="display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #b9cbc4;border-radius:8px;font-size:14px">
+          </label>
+          <label style="font-size:13.5px;font-weight:700">Lớp:
+            <input id="els-sub-cls" type="text" placeholder="VD: 7A1" value="${escHtml(S.className)}" style="display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #b9cbc4;border-radius:8px;font-size:14px">
+          </label>
+        </div>
+        <div id="els-sub-err" style="font-size:12.5px;color:#b91c1c;margin-top:8px;min-height:16px"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+          <button id="els-sub-cancel" type="button" style="padding:8px 14px;border-radius:8px;border:1px solid #cbd9d3;background:#f4f7f5;cursor:pointer;font-weight:600">Hủy</button>
+          <button id="els-sub-ok" type="button" style="padding:8px 14px;border-radius:8px;border:none;background:#187e78;color:#fff;font-weight:700;cursor:pointer">Lưu & Nộp bài ☁️</button>
+        </div>`;
+      D.body.appendChild(dlg);
+      const nIn=dlg.querySelector('#els-sub-name');
+      const cIn=dlg.querySelector('#els-sub-cls');
+      const err=dlg.querySelector('#els-sub-err');
+      const done=ok=>{dlg.close();dlg.remove();resolve(ok);};
+      dlg.querySelector('#els-sub-cancel').onclick=()=>done(false);
+      dlg.addEventListener('cancel',ev=>{ev.preventDefault();done(false);},{once:true});
+      const submitInfo=()=>{
+        const nv=nIn.value.trim(),cv=cIn.value.trim();
+        if(!nv||!cv){err.textContent='Em vui lòng nhập đầy đủ cả Họ tên và Lớp nhé!';(nv?cIn:nIn).focus();return;}
+        S.name=nv;S.className=cv;
+        br?.save?.();
+        done(true);
+      };
+      dlg.querySelector('#els-sub-ok').onclick=submitInfo;
+      cIn.addEventListener('keydown',ev=>{if(ev.key==='Enter')submitInfo();});
+      nIn.addEventListener('keydown',ev=>{if(ev.key==='Enter')cIn.focus();});
+      dlg.showModal();
+      (String(S.name||'').trim()?cIn:nIn).focus();
+    });
+    if(!filled)return;
   }
   const cfg=br?.getConfig()||[];
   const t=target||br?.getCurrent();
@@ -379,6 +761,9 @@ window.ELS_SUBMIT_SHEETS=async(target,quizResult)=>{
   const uLabel=quizResult?.customLesson||(t?(br.shortLabel(t.unit)+' – '+(uObj?.lessons?.[t.lesson-1]||'')):'Tổng hợp Cả năm');
   const p=calcProgress(S,cfg);
   const payload={
+    type:'student_submission',
+    submissionId:stableAttemptId(quizResult),
+    sheetId:sid,
     timestamp:new Date().toISOString(),
     semester:semTag,
     name:S.name||'Chưa nhập',
@@ -389,21 +774,11 @@ window.ELS_SUBMIT_SHEETS=async(target,quizResult)=>{
     progress:`${p.allDone}/${p.allTotal} (HK1: ${p.hk1Done}/${p.hk1Total}, HK2: ${p.hk2Done}/${p.hk2Total})`,
     summary:buildZaloText(t)
   };
-  if(!navigator.onLine){
-    const cnt=enqueueSheetPayload(url,payload);
-    window.ELS_TOAST(`🟠 Đang ngoại tuyến! Đã đưa bài vào hàng đợi (${cnt} bài chờ) — sẽ tự gửi Google Sheets khi có mạng lại.`,'warn',4800);
-    return;
-  }
-  try{
-    window.ELS_TOAST('Đang gửi kết quả về Google Sheets…','info',1800);
-    await fetch(url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
-    window.ELS_TOAST('Đã gửi kết quả lên Google Sheets thành công! ☁️','ok',3800);
-    if(getSheetQueue().length)window.ELS_SYNC_QUEUE(true);
-  }catch{
-    const cnt=enqueueSheetPayload(url,payload);
-    window.ELS_TOAST(`Mạng chập chờn — đã lưu vào hàng đợi (${cnt} bài chờ) để tự gửi lại ngay khi có mạng!`,'warn',4600);
-  }
+  // Freeze the submission payload as well as its ID: timestamps/progress may change on retry.
+  if(quizResult&&typeof quizResult==='object'){if(quizResult.elsSubmissionPayload?.sheetId===sid)Object.assign(payload,quizResult.elsSubmissionPayload);else{quizResult.elsSubmissionPayload={...payload};br?.save?.();}}
+  try{const cnt=enqueueSheetPayload(url,payload);if(!navigator.onLine){window.ELS_TOAST(`Đã lưu trên máy · ${cnt} gói chờ xác nhận khi có mạng.`,'warn',4600);return;}await window.ELS_SYNC_QUEUE(false);}catch(e){window.ELS_TOAST('Chưa lưu được bài vào hàng đợi: '+(e.message||'Kiểm tra bộ nhớ máy.'),'warn',6500);}
 };
+
 
 /* ---------- 7. CÔNG CỤ GIÁO VIÊN: HẸN GIỜ + BẢNG GHI BÀI + PHÍM TẮT ---------- */
 function playBeep(){
@@ -424,11 +799,20 @@ function playBeep(){
 
 let timerSec=180,timerId=null,timerPop=null,timerBtn=null;
 function fmtTime(s){const m=Math.floor(s/60),r=s%60;return String(m).padStart(2,'0')+':'+String(r).padStart(2,'0');}
+function closeTimerPop(){
+  if(timerPop){timerPop.remove();timerPop=null;}
+}
+registerPopCloser(closeTimerPop);
 function updateTimerUI(){
-  if(timerBtn)timerBtn.textContent=timerId?('⏱ '+fmtTime(timerSec)):'⏱ Hẹn giờ';
-  if(timerBtn)timerBtn.classList.toggle('active',!!timerId);
+  const label=timerId?('⏱ '+fmtTime(timerSec)):'⏱ Hẹn giờ';
+  if(timerBtn){timerBtn.textContent=label;timerBtn.classList.toggle('active',!!timerId);}
+  const idoc=getLessonDoc();
+  const fsBtn=idoc?.getElementById('els-fs-btn-timer');
+  if(fsBtn){fsBtn.textContent=label;fsBtn.classList.toggle('active',!!timerId);}
   const disp=timerPop?.querySelector('.els-timer-display');
   if(disp){disp.textContent=fmtTime(timerSec);disp.classList.toggle('urgent',timerSec>0&&timerSec<=10);}
+  const goBtn=timerPop?.querySelector('#els-tm-go');
+  if(goBtn)goBtn.textContent=timerId?'Tạm dừng':'Bắt đầu';
 }
 function stopTimer(){if(timerId){clearInterval(timerId);timerId=null;}updateTimerUI();}
 function startTimer(){
@@ -445,55 +829,134 @@ function startTimer(){
   },1000);
   updateTimerUI();
 }
-function toggleTimerPop(){
-  if(timerPop){timerPop.remove();timerPop=null;return;}
-  timerPop=D.createElement('div');
-  timerPop.className='els-timer-pop';
-  timerPop.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px"><span>⏱ Đồng hồ hoạt động</span><button id="els-tm-x" style="border:none;background:none;font-size:18px;cursor:pointer">×</button></div>
+function toggleTimerPop(forceDoc){
+  const targetDoc=(forceDoc&&forceDoc.body)?forceDoc:getActiveUiDoc();
+  if(timerPop){
+    const sameDoc=timerPop.ownerDocument===targetDoc;
+    closeTimerPop();
+    if(sameDoc)return;
+  }
+  closeOtherTeacherPops(closeTimerPop);
+  timerPop=targetDoc.createElement('div');
+  timerPop.className='els-timer-pop'+(targetDoc!==D?' els-in-fs':'');
+  timerPop.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px"><span>⏱ Đồng hồ hoạt động</span><button id="els-tm-x" type="button" style="border:none;background:none;font-size:18px;cursor:pointer;color:inherit">×</button></div>
     <div class="els-timer-display">${fmtTime(timerSec)}</div>
     <div class="els-timer-row">
-      <button data-s="60">1 phút</button><button data-s="180">3 phút</button><button data-s="300">5 phút</button><button data-add="30">+30s</button>
+      <button type="button" data-s="60">1 phút</button><button type="button" data-s="180">3 phút</button><button type="button" data-s="300">5 phút</button><button type="button" data-add="30">+30s</button>
     </div>
     <div class="els-timer-row">
-      <button id="els-tm-go" class="primary">${timerId?'Tạm dừng':'Bắt đầu'}</button>
-      <button id="els-tm-rs">Đặt lại</button>
+      <button type="button" id="els-tm-go" class="primary">${timerId?'Tạm dừng':'Bắt đầu'}</button>
+      <button type="button" id="els-tm-rs">Đặt lại</button>
     </div>`;
-  D.body.appendChild(timerPop);
-  timerPop.querySelector('#els-tm-x').onclick=()=>{timerPop.remove();timerPop=null};
+  targetDoc.body.appendChild(timerPop);
+  timerPop.querySelector('#els-tm-x').onclick=closeTimerPop;
   timerPop.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{stopTimer();timerSec=Number(b.dataset.s);updateTimerUI();});
   timerPop.querySelector('[data-add]').onclick=()=>{timerSec+=30;updateTimerUI();};
-  timerPop.querySelector('#els-tm-go').onclick=(ev)=>{
-    if(timerId){stopTimer();ev.target.textContent='Bắt đầu';}
-    else{startTimer();ev.target.textContent='Tạm dừng';}
+  timerPop.querySelector('#els-tm-go').onclick=()=>{
+    if(timerId)stopTimer();
+    else startTimer();
   };
-  timerPop.querySelector('#els-tm-rs').onclick=()=>{stopTimer();timerSec=180;updateTimerUI();timerPop.querySelector('#els-tm-go').textContent='Bắt đầu';};
+  timerPop.querySelector('#els-tm-rs').onclick=()=>{stopTimer();timerSec=180;updateTimerUI();};
   updateTimerUI();
 }
 
-let boardOverlay=null,boardFS=24,boardLight=false;
-function toggleBoardView(){
-  if(boardOverlay){boardOverlay.remove();boardOverlay=null;return;}
-  const frame=D.getElementById('lesson-frame');
-  const doc=frame?.contentDocument;
-  const title=D.getElementById('work-title')?.textContent||'Bảng ghi bài nhanh';
-  boardOverlay=D.createElement('div');
-  boardOverlay.className='els-board-overlay'+(boardLight?' light':'');
-  boardOverlay.style.setProperty('--els-board-fs',boardFS+'px');
+/* ---------- 7A. NGÀY THỰC TẾ CHUẨN GHI BẢNG TIẾNG ANH + BẢNG GHI BÀI CHỈNH SỬA ĐƯỢC (V15) ---------- */
+const BOARD_CUSTOM_KEY='els7-canam-custom-board-v1';
+const DATE_DUAL_KEY='els7-canam-date-dual-v1';
+
+function getEnglishBoardDate(d=new Date()){
+  const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const dayNum=d.getDate();
+  const suf=(dayNum%10===1&&dayNum!==11)?'st':(dayNum%10===2&&dayNum!==12)?'nd':(dayNum%10===3&&dayNum!==13)?'rd':'th';
+  return `${days[d.getDay()]}, ${months[d.getMonth()]} ${dayNum}${suf}, ${d.getFullYear()}`;
+}
+function getViDateStr(d=new Date()){
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+}
+function getIsoDateStr(d=new Date()){
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function isDateDualMode(){
+  try{return localStorage.getItem(DATE_DUAL_KEY)==='1';}catch{return false;}
+}
+function formatLiveDateLabel(d=new Date()){
+  const en=getEnglishBoardDate(d);
+  return isDateDualMode()?`${en} (${getViDateStr(d)})`:en;
+}
+function refreshAllDateBadges(){
+  const txt='📅 '+formatLiveDateLabel();
+  D.querySelectorAll('.els-live-date-pill').forEach(el=>{el.textContent=txt;});
+  const idoc=getLessonDoc();
+  idoc?.querySelectorAll('.els-live-date-pill').forEach(el=>{el.textContent=txt;});
+}
+function toggleDateDualMode(){
+  try{localStorage.setItem(DATE_DUAL_KEY,isDateDualMode()?'0':'1');}catch{}
+  refreshAllDateBadges();
+}
+
+function getBoardLessonKey(){
+  const cur=window.ELS_BRIDGE?.getCurrent?.();
+  return cur?`u${cur.unit}l${cur.lesson}`:'default';
+}
+function loadCustomBoardMap(){
+  try{const o=JSON.parse(localStorage.getItem(BOARD_CUSTOM_KEY)||'{}');return (o&&typeof o==='object')?o:{};}catch{return {};}
+}
+function saveCustomBoardHtml(key,html){
+  try{
+    const m=loadCustomBoardMap();
+    if(html===null)delete m[key];
+    else m[key]=safeBoardHtml(html);
+    localStorage.setItem(BOARD_CUSTOM_KEY,JSON.stringify(m));
+    return true;
+  }catch{return false;}
+}
+
+let boardOverlay=null,boardFS=24,boardLight=false,boardEditing=false;
+function closeBoardView(){
+  boardEditing=false;
+  if(boardOverlay){boardOverlay.remove();boardOverlay=null;}
+}
+function extractDefaultBoardHtml(doc){
   let htmlParts=[];
   if(doc){
-    // Ưu tiên lấy các bảng ghi bài, từ vựng, cấu trúc câu hoặc phần đang hiển thị
-    const selectors=['.board-table','.useful-topic','.useful-language-grid','.vocab-list','.vocab-row','section:not([hidden]) .panel'];
+    const selectors=['.board-table','.useful-topic','.u4-useful-topic','.useful-language-grid','.vocab-list','.vocab-row','.u4-vocab-row','.vocab-card','section:not([hidden]) .panel'];
     const seen=new Set();
     for(const sel of selectors){
       doc.querySelectorAll(sel).forEach(el=>{
-        if(seen.size>=12)return;
-        // Bỏ qua các phần tử đang bị ẩn
+        if(seen.size>=24)return;
         if(el.closest('[hidden]')||el.offsetParent===null)return;
         const clone=el.cloneNode(true);
-        clone.querySelectorAll('button,audio,input,select,.no-print,.els-tab-finish').forEach(x=>x.remove());
-        const txt=clone.textContent.trim();
-        if(txt.length>12&&!seen.has(txt.slice(0,80))){
-          seen.add(txt.slice(0,80));
+        // Xóa nút điều khiển/loa chậm trước khi chuyển nút từ vựng thành chữ in đậm
+        clone.querySelectorAll('audio,input,select,.no-print,.els-tab-finish,.els-slow-spk,.els-pchoice-spk,.fold,.u4-fold,.inline-audio-settings,.hk-settings,.u4-voice-tools,.line-tools').forEach(x=>x.remove());
+        // QUAN TRỌNG: Chuyển các nút chứa từ vựng / câu mẫu tiếng Anh (.word, .u4-word, .vocab-listen) thành thẻ <strong> thay vì xóa mất từ!
+        clone.querySelectorAll('button.word,button.u4-word,button.vocab-listen,button.spoken').forEach(btn=>{
+          const cleanTxt=(btn.textContent||'').replace(/[🔊🔈🔉🐢▸▾]/g,'').trim();
+          const st=doc.createElement('strong');
+          st.className='els-board-word';
+          st.textContent=cleanTxt;
+          const ipa=window.ELS_LOOKUP_IPA?.(cleanTxt)||'';
+          const alreadyHasIpa=/\/[^\/]{2,}\//.test((btn.parentElement?.textContent||''));
+          if(ipa&&!alreadyHasIpa){
+            const frag=doc.createDocumentFragment();
+            const ipaEl=doc.createElement('span');
+            ipaEl.className='els-board-ipa';
+            ipaEl.textContent=' '+ipa+' ';
+            frag.append(st,ipaEl);
+            btn.replaceWith(frag);
+          }else{
+            btn.replaceWith(st);
+          }
+        });
+        // Xóa các nút chức năng còn lại (Listen to all, Stop, Check, Record...)
+        clone.querySelectorAll('button').forEach(x=>x.remove());
+        // Hiện rõ các dòng word forms đang mở (hoặc mở sẵn để HS ghi chép đủ)
+        clone.querySelectorAll('.forms,.u4-forms').forEach(f=>{
+          if(f.textContent.trim()){f.hidden=false;f.removeAttribute('hidden');}
+        });
+        const txt=clone.textContent.replace(/\s+/g,' ').trim();
+        if(txt.length>8&&!seen.has(txt.slice(0,90))){
+          seen.add(txt.slice(0,90));
           htmlParts.push(`<div class="els-board-card">${clone.innerHTML}</div>`);
         }
       });
@@ -501,23 +964,96 @@ function toggleBoardView(){
     }
   }
   if(!htmlParts.length){
-    htmlParts.push('<div class="els-board-card"><p>Hãy mở sang tab <strong>Explore (Từ vựng / Ngữ pháp)</strong> hoặc phần có nội dung ghi bài rồi bấm lại <strong>Bảng ghi bài</strong> để phóng to trình chiếu cho cả lớp.</p></div>');
+    htmlParts.push('<div class="els-board-card"><p>Hãy mở sang tab <strong>Explore (Từ vựng / Ngữ pháp)</strong> hoặc bấm <strong>✏️ Chỉnh sửa</strong> / <strong>➕ Thêm khung</strong> để tự viết nội dung bảng ghi bài cho cả lớp.</p></div>');
   }
+  return htmlParts.join('');
+}
+function toggleBoardView(forceDoc){
+  const targetDoc=(forceDoc&&forceDoc.body)?forceDoc:getActiveUiDoc();
+  if(boardOverlay){
+    const sameDoc=boardOverlay.ownerDocument===targetDoc;
+    closeBoardView();
+    if(sameDoc)return;
+  }
+  const frame=D.getElementById('lesson-frame');
+  const doc=frame?.contentDocument;
+  const title=escHtml(D.getElementById('work-title')?.textContent||'Bảng ghi bài nhanh');
+  const bKey=getBoardLessonKey();
+  const savedCustom=loadCustomBoardMap()[bKey];
+  const initialBodyHtml=savedCustom?safeBoardHtml(savedCustom):extractDefaultBoardHtml(doc);
+
+  boardEditing=false;
+  boardOverlay=targetDoc.createElement('div');
+  boardOverlay.className='els-board-overlay'+(boardLight?' light':'');
+  boardOverlay.style.setProperty('--els-board-fs',boardFS+'px');
   boardOverlay.innerHTML=`<div class="els-board-head">
-      <h2>📋 ${title}</h2>
+      <div style="display:flex;flex-direction:column;gap:3px">
+        <h2>📋 ${title}${savedCustom?' <span style="font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f59e0b;color:#1b1b1b;vertical-align:middle">Đã tùy chỉnh</span>':''}</h2>
+        <button type="button" class="els-live-date-pill els-board-date-btn" title="Bấm để bật/tắt ngày tiếng Việt">${'📅 '+formatLiveDateLabel()}</button>
+      </div>
       <div class="els-board-ctrl">
-        <button id="els-bv-dec">A−</button>
-        <button id="els-bv-inc">A+</button>
-        <button id="els-bv-theme">${boardLight?'Bảng tối':'Nền sáng'}</button>
-        <button id="els-bv-close">✕ Đóng (Esc)</button>
+        <button type="button" id="els-bv-edit" title="Bật/tắt chế độ gõ chỉnh sửa trực tiếp trên bảng">✏️ Chỉnh sửa</button>
+        <button type="button" id="els-bv-add" title="Thêm 1 khung ghi chú / dặn dò Homework mới">➕ Thêm khung</button>
+        <button type="button" id="els-bv-save" style="background:#15803d;color:#fff;border-color:#16a34a" title="Lưu bảng đã chỉnh sửa riêng cho tiết học này">💾 Lưu bảng</button>
+        <button type="button" id="els-bv-reset" title="Khôi phục lại nội dung mặc định từ bài học">↺ Khôi phục</button>
+        <button type="button" id="els-bv-dec">A−</button>
+        <button type="button" id="els-bv-inc">A+</button>
+        <button type="button" id="els-bv-theme">${boardLight?'Bảng tối':'Nền sáng'}</button>
+        <button type="button" id="els-bv-close">✕ Đóng (Esc)</button>
       </div>
     </div>
-    <div class="els-board-body">${htmlParts.join('')}</div>`;
-  D.body.appendChild(boardOverlay);
+    <div id="els-bv-edit-bar" style="display:none;padding:7px 20px;background:#f59e0b;color:#1b1b1b;font-size:13.5px;font-weight:700;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <span>✏️ Đang bật chế độ CHỈNH SỬA — Cô bấm thẳng vào chữ trong bảng để sửa, thêm hoặc xóa; xong bấm "💾 Lưu bảng" để giữ lại cho các lớp sau.</span>
+      <button type="button" id="els-bv-done-edit" style="padding:4px 10px;border-radius:7px;border:1px solid #92400e;background:#fff;color:#1b1b1b;font-weight:750;cursor:pointer">✓ Xong chỉnh sửa</button>
+    </div>
+    <div class="els-board-body">${initialBodyHtml}</div>`;
+  targetDoc.body.appendChild(boardOverlay);
+
+  const bodyEl=boardOverlay.querySelector('.els-board-body');
+  const editBar=boardOverlay.querySelector('#els-bv-edit-bar');
+  const editBtn=boardOverlay.querySelector('#els-bv-edit');
+
+  const setEditing=(on)=>{
+    boardEditing=!!on;
+    bodyEl.contentEditable=boardEditing?'true':'false';
+    bodyEl.classList.toggle('is-editing',boardEditing);
+    editBar.style.display=boardEditing?'flex':'none';
+    editBtn.textContent=boardEditing?'✓ Đang sửa':'✏️ Chỉnh sửa';
+    editBtn.style.background=boardEditing?'#f59e0b':'';
+    editBtn.style.color=boardEditing?'#1b1b1b':'';
+    if(boardEditing)bodyEl.focus();
+  };
+
+  boardOverlay.querySelector('.els-board-date-btn').onclick=toggleDateDualMode;
+  editBtn.onclick=()=>setEditing(!boardEditing);
+  boardOverlay.querySelector('#els-bv-done-edit').onclick=()=>setEditing(false);
+
+  boardOverlay.querySelector('#els-bv-add').onclick=()=>{
+    const card=targetDoc.createElement('div');
+    card.className='els-board-card';
+    card.innerHTML='<h3>📝 Ghi chú / Dặn dò (Homework)</h3><ul><li>Học thuộc từ vựng và cấu trúc bài học hôm nay.</li><li>Chuẩn bị tiết tiếp theo.</li></ul>';
+    bodyEl.appendChild(card);
+    setEditing(true);
+    card.scrollIntoView({behavior:'smooth',block:'center'});
+  };
+
+  boardOverlay.querySelector('#els-bv-save').onclick=()=>{
+    setEditing(false);
+    if(!saveCustomBoardHtml(bKey,bodyEl.innerHTML)){window.ELS_TOAST('Không lưu được bảng ghi bài. Kiểm tra bộ nhớ máy.','warn');return;}
+    window.ELS_TOAST('💾 Đã lưu bảng ghi bài tùy chỉnh cho tiết học này!','ok',2800);
+  };
+
+  boardOverlay.querySelector('#els-bv-reset').onclick=()=>{
+    setEditing(false);
+    if(!saveCustomBoardHtml(bKey,null)){window.ELS_TOAST('Không thể khôi phục bảng đã lưu.','warn');return;}
+    bodyEl.innerHTML=extractDefaultBoardHtml(doc);
+    window.ELS_TOAST('↺ Đã khôi phục bảng ghi bài mặc định từ tiết học!','info',2400);
+  };
+
   boardOverlay.querySelector('#els-bv-dec').onclick=()=>{boardFS=Math.max(16,boardFS-2);boardOverlay.style.setProperty('--els-board-fs',boardFS+'px')};
   boardOverlay.querySelector('#els-bv-inc').onclick=()=>{boardFS=Math.min(42,boardFS+2);boardOverlay.style.setProperty('--els-board-fs',boardFS+'px')};
   boardOverlay.querySelector('#els-bv-theme').onclick=(ev)=>{boardLight=!boardLight;boardOverlay.classList.toggle('light',boardLight);ev.target.textContent=boardLight?'Bảng tối':'Nền sáng'};
-  boardOverlay.querySelector('#els-bv-close').onclick=()=>{boardOverlay.remove();boardOverlay=null};
+  boardOverlay.querySelector('#els-bv-close').onclick=closeBoardView;
 }
 
 function initTeacherTools(){
@@ -541,7 +1077,7 @@ function initTeacherTools(){
   const sheetBtn=D.createElement('button');
   sheetBtn.id='els-btn-sheet-cfg';
   sheetBtn.className='els-ttool';
-  sheetBtn.textContent='☁️ Link thu bài';
+  sheetBtn.textContent='☁️ Sổ Sheets';
   sheetBtn.title='Cài đặt đường dẫn Google Sheets nhận kết quả học sinh';
   sheetBtn.onclick=window.ELS_CONFIG_SHEETS;
 
@@ -554,7 +1090,8 @@ function initTeacherTools(){
     if(['input','textarea','select'].includes(tag)||ev.target?.isContentEditable)return;
     if(ev.key==='Escape'){
       if(boardOverlay){boardOverlay.remove();boardOverlay=null;return;}
-      if(timerPop){timerPop.remove();timerPop=null;return;}
+      closeOtherTeacherPops(null);
+      return;
     }
     if(ev.ctrlKey||ev.metaKey)return;
     const k=ev.key.toLowerCase();
@@ -585,12 +1122,12 @@ else initTeacherTools();
 
 /* ========== 8. TỰ NHẬN LINK THU BÀI QUA URL (?sheet=...) ========== */
 (function captureSheetFromUrl(){
-  try{
-    const sp=new URLSearchParams(location.search);
-    const sUrl=(sp.get('sheet')||'').trim();
-    if(sUrl&&/^https:\/\/script\.google\.com\//i.test(sUrl)){
-      localStorage.setItem(SHEET_KEY,sUrl);
-      setTimeout(()=>window.ELS_TOAST('Đã tự động kết nối link Google Sheets thu bài của giáo viên! ☁️','ok',4000),400);
+  if(teacherMode())return;
+  try{const sp=new URLSearchParams(location.search),sUrl=(sp.get('sheet')||'').trim(),sId=(sp.get('sid')||'').trim();
+    if(sp.has('sheet')||sp.has('sid')){
+
+      if(validGatewayUrl(sUrl)&&/^[A-Za-z0-9_-]{20,150}$/.test(sId)){assignment=Object.freeze({url:sUrl,sid:sId});setTimeout(()=>window.ELS_TOAST('Đã nhận mã sổ thu bài từ đường link. Sẽ xác minh khi nộp.','info',3800),400);}
+      else setTimeout(()=>window.ELS_TOAST('Link thu bài thiếu mã sổ hoặc không hợp lệ. Vẫn có thể học, chưa thể nộp.','warn',4200),400);
     }
   }catch{}
 })();
@@ -649,6 +1186,63 @@ function shuffleArr(arr){
   const a=[...arr];
   for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
   return a;
+}
+
+// Student-facing URLs only. Never append identity, sheet or lesson parameters.
+const REVIEW_APPS = Object.freeze({
+  mid: 'https://script.google.com/macros/s/AKfycby2gjFVUjswpJ5nut6YNKytD4KEh1yn38UMPy08YBYt0Nb9cEABt4Z6vXVORuxbfM9wfw/exec',
+  final: 'https://script.google.com/macros/s/AKfycbxiOqccUSLBeLlz9-iGL5zdZYuP-ul_E3opxhsGxQO3s9Q-xfCnLWu3zaHLZosYrMHy/exec'
+});
+function openReviewApps(){
+  if(D.querySelector('#els-review-apps'))return;
+  const dlg=D.createElement('dialog');
+  dlg.id='els-review-apps';
+  dlg.className='els-v2-dlg';
+  dlg.setAttribute('aria-labelledby','els-review-title');
+  dlg.innerHTML=`<div class="els-dlg-head"><h3 id="els-review-title">Chọn đề ôn tập</h3><button type="button" class="els-dlg-close" aria-label="Đóng">×</button></div>
+    <div class="els-dlg-body">
+      <div class="era-pair"></div>
+      <p class="era-message" role="status"></p>
+      <button type="button" class="era-practice"><strong>Tự luyện trong Studio</strong><span>Chọn phạm vi từ 485 câu · Dùng được khi mất mạng</span></button>
+    </div>`;
+  const message=dlg.querySelector('.era-message');
+  for(const [key,label] of [['mid','Ôn giữa kỳ I'],['final','Ôn cuối kỳ I']]){
+    const link=D.createElement('a');
+    link.className='era-link';
+    link.dataset.exam=key;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    link.referrerPolicy='no-referrer';
+    link.innerHTML='<strong>'+label+' <span aria-hidden="true">↗</span></strong><small>'+ (key==='mid'?'Chọn Khối 7':'Phân hiệu 1 → Khối 7') +'</small>';
+    const url=REVIEW_APPS[key];
+    if(/^https:\/\//.test(url)){
+      link.href=url;
+      link.onclick=ev=>{
+        if(!navigator.onLine){ev.preventDefault();refresh();return;}
+        window.ELS_BRIDGE?.save?.();
+      };
+    }else{
+      link.setAttribute('aria-disabled','true');
+      link.querySelector('small').textContent='Chưa có đường dẫn';
+    }
+    dlg.querySelector('.era-pair').append(link);
+  }
+  function refresh(){
+    message.textContent=navigator.onLine?'Đề ôn mở ở thẻ mới. Đóng thẻ đó để quay lại bài học.':'Đang ngoại tuyến. Em có thể tự luyện bên dưới hoặc kết nối mạng để mở ứng dụng.';
+    dlg.querySelectorAll('a[href]').forEach(a=>a.setAttribute('aria-disabled',String(!navigator.onLine)));
+  }
+  dlg.querySelector('.els-dlg-close').onclick=()=>dlg.close();
+  dlg.querySelector('.era-practice').onclick=()=>{dlg.close();window.ELS_OPEN_MOCK_EXAM('exam');};
+  dlg.addEventListener('close',()=>{
+    window.removeEventListener('online',refresh);
+    window.removeEventListener('offline',refresh);
+    dlg.remove();
+  },{once:true});
+  window.addEventListener('online',refresh);
+  window.addEventListener('offline',refresh);
+  refresh();
+  (D.fullscreenElement||D.body).append(dlg);
+  dlg.showModal();
 }
 
 window.ELS_OPEN_MOCK_EXAM=(mode='exam')=>{
@@ -774,9 +1368,9 @@ window.ELS_OPEN_MOCK_EXAM=(mode='exam')=>{
           const txt=`📝 KẾT QUẢ ÔN TẬP – TIẾNG ANH 7\n👤 Học sinh: ${S.name||'Chưa nhập'} | Lớp: ${S.className||'Chưa nhập'}\n🎯 Đề: ${title}\n✅ Điểm: ${correctCount}/${questions.length} (${pct}%)\n🕒 ${new Date().toLocaleString('vi-VN')}`;
           if(await copyTextSafe(txt))window.ELS_TOAST('Đã copy kết quả đề ôn để dán vào Zalo!','ok');
         };
-        resBox.querySelector('#els-ex-sheet').onclick=()=>{
-          window.ELS_SUBMIT_SHEETS(null,{score:correctCount,total:questions.length,customLesson:'Đề ôn: '+title});
-        };
+        const examSubmission={score:correctCount,total:questions.length,customLesson:'Đề ôn: '+title};
+        if(teacherMode()){resBox.querySelector('#els-ex-sheet').remove();resBox.querySelector('#els-ex-copy').remove();}
+        else resBox.querySelector('#els-ex-sheet').onclick=()=>window.ELS_SUBMIT_SHEETS(null,examSubmission);
         resBox.querySelector('#els-ex-again').onclick=()=>{if(timerInt)clearInterval(timerInt);renderSetup();};
       }
 
@@ -800,6 +1394,7 @@ window.ELS_OPEN_MOCK_EXAM=(mode='exam')=>{
           btn.onclick=()=>{
             if(submitted)return;
             picks[i]=j;
+            window.ELS_PLAY_SFX?.('tap');
             chWrap.querySelectorAll('.els-exam-choice').forEach((el,idx)=>el.classList.toggle('picked',idx===j));
           };
           chWrap.appendChild(btn);
@@ -843,8 +1438,11 @@ window.ELS_OPEN_MOCK_EXAM=(mode='exam')=>{
           addWrongItem(q.lessonKey,q.id);
         }
       });
-      if(questions.length&&ok/questions.length>=0.8)window.ELS_FIREWORKS();
-      window.ELS_TOAST(`Hoàn thành! Đạt ${ok}/${questions.length} câu đúng.`,ok/questions.length>=0.8?'ok':'info',4000);
+      const exRatio=questions.length?ok/questions.length:0;
+      if(exRatio>=0.8){window.ELS_PLAY_SFX?.('win');window.ELS_FIREWORKS();}
+      else if(exRatio>=0.5)window.ELS_PLAY_SFX?.('correct');
+      else window.ELS_PLAY_SFX?.('wrong');
+      window.ELS_TOAST(`Hoàn thành! Đạt ${ok}/${questions.length} câu đúng.`,exRatio>=0.8?'ok':'info',4000);
       renderQuestions();
       dlg.querySelector('#els-ex-body').scrollTop=0;
     }
@@ -904,10 +1502,19 @@ window.ELS_ENHANCE_HOME=()=>{
 
   const stats=D.createElement('div');
   stats.className='els-v2-bar';
-  stats.innerHTML=`
-    <div class="els-stat-card"><span class="els-stat-lbl">Tiến độ cả năm</span><span class="els-stat-val">${p.allDone}/${p.allTotal} tiết</span><span class="els-stat-sub">HKI: ${p.hk1Done}/${p.hk1Total} · HKII: ${p.hk2Done}/${p.hk2Total}</span></div>
-    <div class="els-stat-card"><span class="els-stat-lbl">Điểm TB kiểm tra</span><span class="els-stat-val">${avgScore}${avgScore!=='—'?' / 10':''}</span><span class="els-stat-sub">${allFullQuizzes.length} lượt làm bài đầy đủ</span></div>
-    <div class="els-stat-card"><span class="els-stat-lbl">Kho câu cần ôn lại</span><span class="els-stat-val" style="color:${wrongCount?'#b25e09':'#16794c'}">${wrongCount} câu</span><span class="els-stat-sub">${wrongCount?'Tự động gom từ các bài sai':'Chưa có câu sai nào'}</span></div>`;
+  if(br.ROLE==='teacher'){
+    const clsData=loadClasses();if(window.ELS_CLASSROOM)clsData.active=window.ELS_CLASSROOM.getActive();
+    const activeCls=clsData.list.find(c=>c.name===clsData.active)||clsData.list[0];if(activeCls&&S.last)Object.assign(activeCls,S.last);
+    stats.innerHTML=`
+      <div class="els-stat-card"><span class="els-stat-lbl">Tiến độ dạy cả năm</span><span class="els-stat-val">${p.allDone}/${p.allTotal} tiết</span><span class="els-stat-sub">HKI: ${p.hk1Done}/${p.hk1Total} · HKII: ${p.hk2Done}/${p.hk2Total}</span></div>
+      <div class="els-stat-card"><span class="els-stat-lbl">Kho học liệu SGK</span><span class="els-stat-val">97 tiết · 485 câu</span><span class="els-stat-sub">Đủ từ vựng từng tiết · 88 audio</span></div>
+      <div class="els-stat-card"><span class="els-stat-lbl">Lớp đang theo dõi</span><span class="els-stat-val">${activeCls?String(activeCls.name).replace(/</g,'&lt;'):'—'}</span><span class="els-stat-sub">${activeCls?(br.shortLabel(activeCls.unit)+' · Tiết '+activeCls.lesson):'Chưa chọn lớp'}</span></div>`;
+  }else{
+    stats.innerHTML=`
+      <div class="els-stat-card"><span class="els-stat-lbl">Tiến độ cả năm</span><span class="els-stat-val">${p.allDone}/${p.allTotal} tiết</span><span class="els-stat-sub">HKI: ${p.hk1Done}/${p.hk1Total} · HKII: ${p.hk2Done}/${p.hk2Total}</span></div>
+      <div class="els-stat-card"><span class="els-stat-lbl">Điểm TB kiểm tra</span><span class="els-stat-val">${avgScore}${avgScore!=='—'?' / 10':''}</span><span class="els-stat-sub">${allFullQuizzes.length} lượt làm bài đầy đủ</span></div>
+      <div class="els-stat-card"><span class="els-stat-lbl">Kho câu cần ôn lại</span><span class="els-stat-val" style="color:${wrongCount?'#b25e09':'#16794c'}">${wrongCount} câu</span><span class="els-stat-sub">${wrongCount?'Tự động gom từ các bài sai':'Chưa có câu sai nào'}</span></div>`;
+  }
   wrap.appendChild(stats);
 
   const actRow=D.createElement('div');
@@ -915,14 +1522,17 @@ window.ELS_ENHANCE_HOME=()=>{
   const bExam=D.createElement('button');
   bExam.className='els-v2-btn primary';
   bExam.textContent='📝 Đề ôn Giữa kỳ / Cuối kỳ';
-  bExam.onclick=()=>window.ELS_OPEN_MOCK_EXAM('exam');
+  bExam.onclick=openReviewApps;
+  actRow.append(bExam);
 
-  const bWrong=D.createElement('button');
-  bWrong.className='els-v2-btn'+(wrongCount?' warn':'');
-  bWrong.textContent=`🎯 Luyện kho câu sai (${wrongCount})`;
-  bWrong.onclick=()=>window.ELS_OPEN_MOCK_EXAM('wrong');
-
-  actRow.append(bExam,bWrong);
+  // Chỉ hiển thị nút Luyện kho câu sai ở giao diện Học sinh (GV không cần kho câu sai)
+  if(br.ROLE!=='teacher'){
+    const bWrong=D.createElement('button');
+    bWrong.className='els-v2-btn'+(wrongCount?' warn':'');
+    bWrong.textContent=`🎯 Luyện kho câu sai (${wrongCount})`;
+    bWrong.onclick=()=>window.ELS_OPEN_MOCK_EXAM('wrong');
+    actRow.append(bWrong);
+  }
   wrap.appendChild(actRow);
 
   // B. Thanh tìm kiếm nhanh 97 tiết
@@ -965,31 +1575,38 @@ window.ELS_ENHANCE_HOME=()=>{
     }
     sRes.classList.add('open');
   });
-  D.addEventListener('click',ev=>{if(!searchWrap.contains(ev.target))sRes.classList.remove('open');});
+  if(!D.documentElement.dataset.elsSearchOutsideBound){
+    D.documentElement.dataset.elsSearchOutsideBound='1';
+    D.addEventListener('click',ev=>{
+      D.querySelectorAll('.els-search-wrap').forEach(sw=>{
+        if(!sw.contains(ev.target))sw.querySelector('.els-search-results')?.classList.remove('open');
+      });
+    });
+  }
   wrap.appendChild(searchWrap);
 
   // C. Quản lý tiến độ từng lớp dạy (chỉ hiện ở bản Giáo viên)
-  if(br.ROLE==='teacher'){
+  if(br.ROLE==='teacher'&&!window.ELS_CLASSROOM){
     const cPanel=D.createElement('details');
     cPanel.className='els-class-panel';
     const renderClassPanel=()=>{
       const data=loadClasses();
       let curCls=data.list.find(c=>c.name===data.active)||data.list[0];
       const uObj=cfg.find(x=>x.n===curCls.unit)||cfg[0];
-      cPanel.innerHTML=`<summary>🏫 Sổ theo dõi tiến độ theo lớp dạy (${curCls.name}: ${br.shortLabel(curCls.unit)} – Tiết ${curCls.lesson})</summary>
+      cPanel.innerHTML=`<summary>🏫 Sổ theo dõi tiến độ theo lớp dạy (${escHtml(curCls.name)}: ${br.shortLabel(curCls.unit)} – Tiết ${curCls.lesson})</summary>
         <div class="els-class-chips">
-          ${data.list.map(c=>`<button type="button" class="els-class-chip ${c.name===curCls.name?'active':''}" data-cls="${c.name}">${c.name}</button>`).join('')}
+          ${data.list.map(c=>`<button type="button" class="els-class-chip ${c.name===curCls.name?'active':''}" data-cls="${escHtml(c.name)}">${escHtml(c.name)}</button>`).join('')}
           <button type="button" class="els-class-chip" id="els-cls-add">+ Thêm lớp</button>
         </div>
         <div class="els-class-form">
           <select id="els-cls-unit">${cfg.map(u=>`<option value="${u.n}" ${u.n===curCls.unit?'selected':''}>${br.shortLabel(u.n)}: ${u.title||''}</option>`).join('')}</select>
           <select id="els-cls-lesson">${(uObj?.lessons||[]).map((ln,j)=>`<option value="${j+1}" ${j+1===curCls.lesson?'selected':''}>${j+1}. ${ln}</option>`).join('')}</select>
-          <textarea id="els-cls-note" placeholder="Ghi chú dặn dò / tiến độ của lớp ${curCls.name} cho tiết sau...">${(curCls.note||'').replace(/</g,'&lt;')}</textarea>
+          <textarea id="els-cls-note" placeholder="Ghi chú dặn dò / tiến độ của lớp ${escHtml(curCls.name)} cho tiết sau...">${(curCls.note||'').replace(/</g,'&lt;')}</textarea>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
-          <button type="button" id="els-cls-open" class="els-v2-btn primary">▶ Mở tiết đang dạy của ${curCls.name}</button>
-          <button type="button" id="els-cls-save" class="els-v2-btn">💾 Lưu mốc lớp ${curCls.name}</button>
-          ${data.list.length>1?`<button type="button" id="els-cls-del" class="els-v2-btn" style="color:#991b1b">Xóa lớp ${curCls.name}</button>`:''}
+          <button type="button" id="els-cls-open" class="els-v2-btn primary">▶ Mở tiết đang dạy của ${escHtml(curCls.name)}</button>
+          <button type="button" id="els-cls-save" class="els-v2-btn">💾 Lưu mốc lớp ${escHtml(curCls.name)}</button>
+          ${data.list.length>1?`<button type="button" id="els-cls-del" class="els-v2-btn" style="color:#991b1b">Xóa lớp ${escHtml(curCls.name)}</button>`:''}
         </div>`;
 
       cPanel.querySelectorAll('[data-cls]').forEach(btn=>btn.onclick=()=>{
@@ -1014,7 +1631,7 @@ window.ELS_ENHANCE_HOME=()=>{
         curCls.note=cPanel.querySelector('#els-cls-note').value;
         saveClasses(data);
         renderClassPanel();
-        window.ELS_TOAST(`Đã lưu mốc dạy lớp ${curCls.name}!`,'ok',2400);
+        window.ELS_TOAST(`Đã lưu mốc dạy lớp ${escHtml(curCls.name)}!`,'ok',2400);
       };
       cPanel.querySelector('#els-cls-open').onclick=()=>{
         curCls.unit=Number(uSel.value)||1;
@@ -1041,7 +1658,7 @@ const ROSTERS_BY_CLASS_KEY='els7-canam-rosters-by-class-v2';
 const LEGACY_ROSTER_KEY='els7-canam-student-roster-v1';
 const PICKER_ACTIVE_CLASS_KEY='els7-canam-picker-class-v2';
 const DEFAULT_SAMPLE_ROSTER='Nguyễn Minh Anh\nTrần Gia Bảo\nLê Hoàng Khang\nPhạm Ngọc Linh\nVõ Tuấn Kiệt';
-let pickerPop=null;
+let pickerPop=null,pickerSpinTimer=null;
 const pickedByClass=new Map();
 
 function getPickerClassOptions(){
@@ -1108,9 +1725,11 @@ function removeClassFromMainStore(cls){
   }catch{}
 }
 
-function getCurrentPickerClass(){
+function getCurrentPickerClass(){if(window.ELS_CLASSROOM&&window.ELS_TEACHER_AUTH)return window.ELS_CLASSROOM.getActive();
   const classes=getPickerClassOptions();
   try{
+    const d=JSON.parse(localStorage.getItem(CLASSES_KEY)||'null');
+    if(d?.active&&classes.includes(d.active))return d.active;
     const saved=localStorage.getItem(PICKER_ACTIVE_CLASS_KEY);
     if(saved&&classes.includes(saved))return saved;
   }catch{}
@@ -1124,8 +1743,8 @@ function getCurrentPickerClass(){
   return classes[0]||'7A1';
 }
 
-function setCurrentPickerClass(cls){
-  try{localStorage.setItem(PICKER_ACTIVE_CLASS_KEY,cls);}catch{}
+function setCurrentPickerClass(cls){if(window.ELS_CLASSROOM&&window.ELS_BRIDGE?.getCurrent())return;
+  try{localStorage.setItem(PICKER_ACTIVE_CLASS_KEY,cls);const d=loadClasses();if(d.list.some(c=>c.name===cls)){d.active=cls;saveClasses(d);}}catch{}
 }
 
 function getRosterForClass(cls){
@@ -1133,7 +1752,7 @@ function getRosterForClass(cls){
   if(Object.prototype.hasOwnProperty.call(map,cls)){
     return String(map[cls]||'');
   }
-  return DEFAULT_SAMPLE_ROSTER;
+  return '';
 }
 
 function setRosterForClass(cls,text){
@@ -1155,43 +1774,294 @@ function getPickedSetForClass(cls){
   return pickedByClass.get(cls);
 }
 
-function togglePickerPop(){
-  if(pickerPop){pickerPop.remove();pickerPop=null;return;}
+function closePickerPop(){
+  if(pickerSpinTimer!==null){clearInterval(pickerSpinTimer);pickerSpinTimer=null;}
+  if(pickerPop){pickerPop.remove();pickerPop=null;}
+}
+registerPopCloser(closePickerPop);
+
+const CLASS_LOG_KEY='els7-canam-class-eval-log-v1';
+function loadClassEvalLogs(){
+  try{const a=JSON.parse(localStorage.getItem(CLASS_LOG_KEY)||'[]');return Array.isArray(a)?a:[];}catch{return [];}
+}
+function saveClassEvalLogs(arr){localStorage.setItem(CLASS_LOG_KEY,JSON.stringify(arr));}
+function addClassEvalLog(entry){
+  const list=loadClassEvalLogs();
+  list.unshift({id:uid('ev'),...entry,sheetId:getActiveSheetId()||''});
+  saveClassEvalLogs(list);
+  return list.length;
+}
+
+window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
+  const targetDoc=D;
+  if(D.fullscreenElement){try{D.exitFullscreen()?.catch(()=>{});}catch{}}
+  const idoc=getLessonDoc();
+  if(idoc?.fullscreenElement){try{idoc.exitFullscreen()?.catch(()=>{});}catch{}}
+
+  const dlg=targetDoc.createElement('dialog');
+  dlg.className='els-v2-dlg';
+  dlg.style.maxWidth='880px';
+  let selCls=filterClass||'all';
+  let selDate='today';
+  let selAlert='all';
+
+  function escH(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function csvCell(s){let v=String(s??'');if(/^[\s]*[=+\-@]/.test(v)||/^[\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';}
+
+  function renderLogModal(){
+    const all=loadClassEvalLogs();
+    const todayIso=getIsoDateStr();
+    const clsSet=[...new Set([...getPickerClassOptions(),...all.map(x=>x.className).filter(Boolean)])];
+    const isWarnRow=x=>(x.thuoc==='Chưa'||x.doc==='Chưa'||x.doc==='Cần rèn'||x.viet==='Thiếu');
+    const warnCount=all.filter(x=>{
+      if(selCls!=='all'&&x.className!==selCls)return false;
+      if(selDate==='today'&&x.isoDate!==todayIso)return false;
+      return isWarnRow(x);
+    }).length;
+    const filtered=all.filter(x=>{
+      if(selCls!=='all'&&x.className!==selCls)return false;
+      if(selDate==='today'&&x.isoDate!==todayIso)return false;
+      if(selAlert==='warn'&&!isWarnRow(x))return false;
+      return true;
+    });
+
+    dlg.innerHTML=`<div class="els-dlg-head">
+        <h3>📊 Sổ ghi nhận học sinh trên lớp (${filtered.length} lượt)</h3>
+        <button type="button" class="els-dlg-close">×</button>
+      </div>
+      <div class="els-dlg-body">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+          <select id="els-lg-cls" style="padding:7px 10px;border:1.5px solid #bdd3cb;border-radius:8px;font-weight:700;font-size:13.5px">
+            <option value="all"${selCls==='all'?' selected':''}>Tất cả các lớp</option>
+            ${clsSet.map(c=>`<option value="${escH(c)}"${selCls===c?' selected':''}>Lớp ${escH(c)}</option>`).join('')}
+          </select>
+          <select id="els-lg-date" style="padding:7px 10px;border:1.5px solid #bdd3cb;border-radius:8px;font-weight:700;font-size:13.5px">
+            <option value="today"${selDate==='today'?' selected':''}>Hôm nay (${getViDateStr()})</option>
+            <option value="all"${selDate==='all'?' selected':''}>Tất cả các ngày (${all.length} lượt)</option>
+          </select>
+          <select id="els-lg-alert" style="padding:7px 10px;border:1.5px solid ${selAlert==='warn'?'#dc2626':'#bdd3cb'};border-radius:8px;font-weight:700;font-size:13.5px;color:${selAlert==='warn'?'#991b1b':'inherit'};background:${selAlert==='warn'?'#fef2f2':'#fff'}">
+            <option value="all"${selAlert==='all'?' selected':''}>Tất cả mức độ</option>
+            <option value="warn"${selAlert==='warn'?' selected':''}>⚠️ Cần nhắc nhở (${warnCount})</option>
+          </select>
+          <button type="button" id="els-lg-sheet" class="els-btn-sheet" style="padding:7px 12px;font-size:13.5px;border-radius:10px;border:none;font-weight:700;cursor:pointer">☁️ Đẩy Google Sheets${(()=>{const u=filtered.filter(x=>x.syncedSheetId!==getActiveSheetId()||!x.syncedSheetId).length;return u?' ('+u+' mới)':'';})()}</button>
+          <button type="button" id="els-lg-csv" class="els-v2-btn primary" style="padding:7px 12px;font-size:13.5px">📥 Xuất Excel (.csv)</button>
+          <button type="button" id="els-lg-zalo" class="els-btn-zalo" style="padding:7px 12px;font-size:13.5px;border-radius:10px;border:none;font-weight:700;cursor:pointer">📋 Copy gửi Zalo</button>
+          ${filtered.length?`<button type="button" id="els-lg-clear" class="els-v2-btn" style="padding:7px 10px;font-size:13px;color:#991b1b;margin-left:auto">🗑 Xóa danh sách đang lọc</button>`:''}
+        </div>
+        ${!filtered.length?`<div style="padding:24px;text-align:center;color:#5a6965;background:#f7fbfa;border:1px dashed #c5d6cf;border-radius:12px">
+            Chưa có lượt ghi nhận nào cho bộ lọc này. Mở <strong>🎲 Gọi tên</strong> trong tiết học để chấm nhanh Thuộc bài / Đọc bài / Viết bài cho học sinh nhé!
+          </div>`:`
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:13.5px">
+              <thead>
+                <tr style="background:#e7f4f1;color:#124e4a">
+                  <th style="padding:8px;border:1px solid #c5dbd5">Ngày</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Lớp</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Học sinh</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Bài / Tiết</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Thuộc bài</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Đọc bài</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Viết bài</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Ghi chú</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5"></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map(r=>`<tr>
+                  <td style="padding:7px;border:1px solid #dce8e4;white-space:nowrap">${escH(r.viDate)}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;font-weight:700">${escH(r.className)}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;font-weight:750;color:#134e4a">${escH(r.student)}${r.syncedSheetId&&r.syncedSheetId===getActiveSheetId()?' <span title="Máy chủ xác nhận đã lưu" style="font-size:11px;color:#15803d">☁️</span>':r.synced?' <span title="Trạng thái cũ chưa được xác minh; có thể đồng bộ lại" style="color:#b45309">⏳</span>':''}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;font-size:12.5px">${escH(r.lesson)}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;text-align:center;font-weight:700;color:${r.thuoc==='Thuộc'?'#15803d':r.thuoc==='Chưa'?'#b91c1c':'#6b7280'}">${escH(r.thuoc||'—')}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;text-align:center;font-weight:700;color:${r.doc==='Tốt'?'#15803d':r.doc==='Cần rèn'?'#b45309':r.doc==='Chưa'?'#b91c1c':'#6b7280'}">${escH(r.doc||'—')}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;text-align:center;font-weight:700;color:${r.viet==='Đầy đủ'?'#15803d':r.viet==='Thiếu'?'#b91c1c':'#6b7280'}">${escH(r.viet||'—')}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4">${escH(r.note||'')}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4;text-align:center"><button type="button" data-del="${escH(r.id)}" style="border:none;background:none;color:#b91c1c;cursor:pointer;font-weight:800" title="Xóa dòng này">✕</button></td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`}
+      </div>`;
+
+    dlg.querySelector('.els-dlg-close').onclick=()=>{dlg.close();dlg.remove();};
+    dlg.querySelector('#els-lg-cls').onchange=ev=>{selCls=ev.target.value;renderLogModal();};
+    dlg.querySelector('#els-lg-date').onchange=ev=>{selDate=ev.target.value;renderLogModal();};
+    dlg.querySelector('#els-lg-alert').onchange=ev=>{selAlert=ev.target.value;renderLogModal();};
+
+    dlg.querySelector('#els-lg-sheet').onclick=async ev=>{
+      const btn=ev.currentTarget,url=getSheetUrl(),sid=getActiveSheetId();if(!sid||!validGatewayUrl(url)){window.ELS_TOAST('Hãy kết nối sổ riêng trong Sổ Sheets trước.','warn');return;}
+      const wrong=filtered.filter(x=>x.sheetId&&x.sheetId!==sid);if(wrong.length){window.ELS_TOAST('Có lượt thuộc sổ khác. Hãy lọc đúng sổ/lớp trước khi gửi.','warn',5000);return;}
+      const unbound=filtered.filter(x=>!x.sheetId);if(unbound.length&&!confirm(`Có ${unbound.length} lượt cũ chưa xác định sổ. Xác nhận các lượt này thuộc sổ ${getTeacherSheetProfile()?.teacherName||''}?`))return;
+      const targets=filtered.filter(x=>x.syncedSheetId!==sid);if(!targets.length){window.ELS_TOAST('Các lượt đang lọc đã được máy chủ xác nhận.','ok');return;}
+      btn.disabled=true;try{
+        // Bind legacy records only after explicit confirmation; keep the original IDs.
+        const ids=new Set(targets.map(r=>r.id));const allNow=loadClassEvalLogs();allNow.forEach(r=>{if(ids.has(r.id)&&!r.sheetId)r.sheetId=sid;});saveClassEvalLogs(allNow);
+        const queuedIds=new Set(getSheetQueue().filter(x=>x.url===url&&x.payload?.sheetId===sid&&x.payload?.type==='class_eval').flatMap(x=>(x.payload.records||[]).map(r=>r.id)));
+        const fresh=targets.filter(r=>!queuedIds.has(r.id));
+        for(let i=0;i<fresh.length;i+=200){const records=fresh.slice(i,i+200).map(r=>({id:r.id,viDate:r.viDate,enDate:r.enDate,className:r.className,student:r.student,lesson:r.lesson,thuoc:r.thuoc||'',doc:r.doc||'',viet:r.viet||'',note:r.note||''}));enqueueSheetPayload(url,{type:'class_eval',sheetId:sid,timestamp:new Date().toISOString(),records});}
+        if(navigator.onLine)await window.ELS_SYNC_QUEUE(false);else window.ELS_TOAST('Đã lưu hàng đợi trên máy, chưa đồng bộ.','warn');
+        if(dlg.open)renderLogModal();
+      }catch(e){window.ELS_TOAST('Chưa xác nhận đồng bộ: '+e.message,'warn',5500);}finally{btn.disabled=false;}
+    };
+
+    dlg.querySelector('#els-lg-csv').onclick=()=>{
+      if(!filtered.length){window.ELS_TOAST('Chưa có dữ liệu để xuất!','warn');return;}
+      const header=['Ngày','Ngày tiếng Anh','Lớp','Học sinh','Bài học / Tiết','Thuộc bài','Đọc bài','Viết bài','Ghi chú'];
+      const rows=filtered.map(r=>[r.viDate,r.enDate,r.className,r.student,r.lesson,r.thuoc||'',r.doc||'',r.viet||'',r.note||''].map(csvCell).join(','));
+      const csv='\ufeff'+header.map(csvCell).join(',')+'\r\n'+rows.join('\r\n');
+      const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+      const url=URL.createObjectURL(blob);
+      const a=D.createElement('a');
+      a.href=url;
+      a.download=`SoGhiNhan_Lop${selCls==='all'?'TatCa':selCls}_${getIsoDateStr()}.csv`;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1500);
+      window.ELS_TOAST('📥 Đã xuất tệp Excel (.csv) chuẩn tiếng Việt!','ok',3000);
+    };
+
+    dlg.querySelector('#els-lg-zalo').onclick=async()=>{
+      if(!filtered.length){window.ELS_TOAST('Chưa có dữ liệu để sao chép!','warn');return;}
+      const head=`📋 GHI NHẬN TRÊN LỚP – TIẾNG ANH 7 (${selCls==='all'?'Tất cả các lớp':'Lớp '+selCls} · ${selDate==='today'?getViDateStr():'Tổng hợp'})`;
+      const lines=filtered.map((r,i)=>{
+        const parts=[];
+        if(r.thuoc)parts.push('Thuộc bài: '+r.thuoc);
+        if(r.doc)parts.push('Đọc: '+r.doc);
+        if(r.viet)parts.push('Viết: '+r.viet);
+        if(r.note)parts.push('Ghi chú: '+r.note);
+        return `${i+1}. ${r.student} (${r.className} · ${r.viDate}): ${parts.join(' | ')||'Đã gọi tên'}`;
+      });
+      if(await copyTextSafe([head,...lines].join('\n'))){
+        window.ELS_TOAST('📋 Đã sao chép sổ ghi nhận! Dán vào Zalo để gửi nhé.','ok',3200);
+      }
+    };
+
+    dlg.querySelector('#els-lg-clear')?.addEventListener('click',()=>{
+      if(!confirm('Xóa các lượt đang lọc khỏi máy này? Các lượt đã gửi hoặc đang chờ trên Sheets không bị xóa.'))return;
+      const delIds=new Set(filtered.map(x=>x.id));
+      saveClassEvalLogs(loadClassEvalLogs().filter(x=>!delIds.has(x.id)));
+      window.ELS_TOAST('Đã xóa các lượt ghi nhận đang lọc.','info',2200);
+      renderLogModal();
+    });
+
+    dlg.querySelectorAll('[data-del]').forEach(btn=>btn.onclick=()=>{
+      const id=btn.dataset.del;
+      if(!confirm('Xóa lượt khỏi máy này? Dữ liệu đã gửi/đang chờ trên Sheets không bị xóa.'))return;
+      saveClassEvalLogs(loadClassEvalLogs().filter(x=>x.id!==id));
+      renderLogModal();
+    });
+  }
+
+  targetDoc.body.appendChild(dlg);
+  renderLogModal();
+  dlg.showModal();
+};
+
+function togglePickerPop(forceDoc){
+  const targetDoc=(forceDoc&&forceDoc.body)?forceDoc:getActiveUiDoc();
+  if(pickerPop){
+    const sameDoc=pickerPop.ownerDocument===targetDoc;
+    closePickerPop();
+    if(sameDoc)return;
+  }
+  closeOtherTeacherPops(closePickerPop);
   let classes=getPickerClassOptions();
   let curClass=getCurrentPickerClass();
   const savedText=getRosterForClass(curClass);
+  let pickedStudent='';
+  const evalState={scope:'current',thuoc:'',doc:'',viet:''};
+  function getTargetLessonLabel(scope){
+    const br=window.ELS_BRIDGE;
+    const cur=br?.getCurrent?.();
+    const cfg=(br?.getConfig?.()||[]).slice().sort((a,b)=>(a.order||a.n)-(b.order||b.n));
+    if(!cur||!cfg.length)return scope==='prev'?'Bài cũ (tiết trước)':'Trang chủ';
+    const uIdx=cfg.findIndex(x=>x.n===cur.unit);
+    if(uIdx<0)return br.shortLabel(cur.unit)+' · Tiết '+cur.lesson;
+    if(scope!=='prev'){
+      const uObj=cfg[uIdx];
+      return `${br.shortLabel(uObj.n)} · ${uObj.lessons?.[cur.lesson-1]||('Tiết '+cur.lesson)}`;
+    }
+    if(cur.lesson>1){
+      const uObj=cfg[uIdx];
+      return `Bài cũ: ${br.shortLabel(uObj.n)} · ${uObj.lessons?.[cur.lesson-2]||('Tiết '+(cur.lesson-1))}`;
+    }
+    if(uIdx>0){
+      const prevU=cfg[uIdx-1];
+      const lastL=(prevU.lessons?.length)||1;
+      return `Bài cũ: ${br.shortLabel(prevU.n)} · ${prevU.lessons?.[lastL-1]||('Tiết '+lastL)}`;
+    }
+    return 'Bài cũ (tiết trước)';
+  }
 
-  pickerPop=D.createElement('div');
-  pickerPop.className='els-picker-pop';
+  pickerPop=targetDoc.createElement('div');
+  pickerPop.className='els-picker-pop'+(targetDoc!==D?' els-in-fs':'');
   pickerPop.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;font-weight:750;font-size:14px;margin-bottom:8px">
-      <span>🎲 Gọi tên ngẫu nhiên</span>
-      <button id="els-pk-x" style="border:none;background:none;font-size:18px;cursor:pointer">×</button>
+      <span>🎲 Gọi tên &amp; Ghi nhận HS</span>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button id="els-pk-open-log" type="button" class="els-v2-btn" style="padding:3px 8px;font-size:12px" title="Xem và xuất sổ ghi nhận ra Excel / Zalo">📊 Sổ ghi nhận</button>
+        <button id="els-pk-x" type="button" style="border:none;background:none;font-size:18px;cursor:pointer;color:inherit">×</button>
+      </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
       <label for="els-pk-class" style="font-size:12.5px;font-weight:700;color:#187e78">Lớp:</label>
-      <select id="els-pk-class" style="flex:1;min-width:105px;padding:5px 8px;border-radius:8px;border:1px solid #b9cbc4;font-weight:700;font-size:13px;background:#fff;color:#1b2d29">
-        ${classes.map(c=>`<option value="${c.replace(/"/g,'&quot;')}"${c===curClass?' selected':''}>Lớp ${c}</option>`).join('')}
+      <select id="els-pk-class" style="flex:1;min-width:95px;padding:5px 8px;border-radius:8px;border:1px solid #b9cbc4;font-weight:700;font-size:13px;background:#fff;color:#1b2d29">
+        ${classes.map(c=>`<option value="${escHtml(c)}"${c===curClass?' selected':''}>Lớp ${escHtml(c)}</option>`).join('')}
       </select>
       <button id="els-pk-add-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px" title="Thêm tên lớp mới">+ Lớp</button>
-      <button id="els-pk-del-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px;color:#991b1b;border-color:#fecaca;background:#fef2f2" title="Xóa lớp đang chọn">🗑 Xóa lớp</button>
+      <button id="els-pk-del-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px;color:#991b1b;border-color:#fecaca;background:#fef2f2" title="Xóa lớp đang chọn">🗑</button>
     </div>
-    <div id="els-pk-stage" class="els-picker-stage">Bấm Quay để chọn (Lớp ${curClass})</div>
+    <div id="els-pk-inline-box" style="display:none;align-items:center;gap:6px;margin-bottom:8px;padding:7px 8px;border-radius:9px;background:#f4f9f7;border:1px solid #c5d6cf;flex-wrap:wrap"></div>
+    <div id="els-pk-stage" class="els-picker-stage">Bấm Quay để chọn (Lớp ${escHtml(curClass)})</div>
     <div style="display:flex;gap:8px;margin-bottom:8px">
-      <button id="els-pk-spin" class="els-v2-btn primary" style="flex:1;justify-content:center">🎲 Quay chọn HS</button>
-      <button id="els-pk-reset" class="els-v2-btn" title="Đặt lại danh sách chưa gọi của lớp này">↺</button>
+      <button id="els-pk-spin" type="button" class="els-v2-btn primary" style="flex:1;justify-content:center">🎲 Quay chọn HS</button>
+      <button id="els-pk-reset" type="button" class="els-v2-btn" title="Đặt lại danh sách chưa gọi của lớp này">↺</button>
+    </div>
+    <div id="els-pk-eval" class="els-pk-eval-box" style="display:none">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+        <strong id="els-ev-who" style="font-size:13px;color:#125c58">Đánh giá nhanh</strong>
+        <span style="font-size:11.5px;color:#5a6965">${getViDateStr()}</span>
+      </div>
+      <div class="els-ev-row" style="margin-bottom:5px">
+        <span class="els-ev-lbl">Ghi cho:</span>
+        <button type="button" class="els-ev-scope active" data-evscope="current">📌 Tiết này</button>
+        <button type="button" class="els-ev-scope" data-evscope="prev">⏪ Bài cũ (tiết trước)</button>
+      </div>
+      <div id="els-ev-lesson-preview" style="font-size:11.5px;color:#146b66;font-weight:700;margin:0 0 6px;padding:3px 7px;background:#e6f5f1;border-radius:6px"></div>
+      <div class="els-ev-row">
+        <span class="els-ev-lbl">Thuộc bài:</span>
+        <button type="button" class="els-ev-chip" data-evk="thuoc" data-evv="Thuộc">✓ Thuộc</button>
+        <button type="button" class="els-ev-chip" data-evk="thuoc" data-evv="Chưa">✕ Chưa</button>
+      </div>
+      <div class="els-ev-row">
+        <span class="els-ev-lbl">Đọc bài:</span>
+        <button type="button" class="els-ev-chip" data-evk="doc" data-evv="Tốt">✓ Tốt</button>
+        <button type="button" class="els-ev-chip" data-evk="doc" data-evv="Cần rèn">~ Cần rèn</button>
+        <button type="button" class="els-ev-chip" data-evk="doc" data-evv="Chưa">✕ Chưa</button>
+      </div>
+      <div class="els-ev-row">
+        <span class="els-ev-lbl">Viết bài:</span>
+        <button type="button" class="els-ev-chip" data-evk="viet" data-evv="Đầy đủ">✓ Đầy đủ</button>
+        <button type="button" class="els-ev-chip" data-evk="viet" data-evv="Thiếu">✕ Thiếu</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <input id="els-ev-note" type="text" placeholder="Ghi chú / +1 điểm..." style="flex:1;min-width:0;padding:5px 8px;border:1px solid #b9cbc4;border-radius:7px;font-size:12.5px;background:#fff;color:#1b2d29">
+        <button id="els-ev-save" type="button" class="els-v2-btn primary" style="padding:5px 10px;font-size:12.5px">💾 Lưu</button>
+      </div>
     </div>
     <label style="font-size:12px;display:flex;align-items:center;gap:6px;color:#4f635e;margin-bottom:6px">
       <input id="els-pk-nodup" type="checkbox" checked> Không gọi trùng học sinh đã gọi trong lượt
     </label>
-    <details open>
-      <summary id="els-pk-sum" style="font-size:13px;cursor:pointer;font-weight:700;color:#187e78">Danh sách lớp ${curClass} (mỗi dòng 1 tên)</summary>
+    <details>
+      <summary id="els-pk-sum" style="font-size:13px;cursor:pointer;font-weight:700;color:#187e78">Danh sách lớp ${escHtml(curClass)} (mỗi dòng 1 tên)</summary>
       <textarea id="els-pk-list">${savedText.replace(/</g,'&lt;')}</textarea>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:6px;flex-wrap:wrap">
         <span id="els-pk-count" style="font-size:11.5px;color:#5a6965"></span>
-        <button id="els-pk-clear-sample" type="button" style="border:none;background:none;color:#187e78;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline">Xóa tên mẫu / Nhập mới</button>
+        <span style="display:inline-flex;gap:10px;align-items:center">
+          <button id="els-pk-clean-list" type="button" style="border:none;background:none;color:#0f766e;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline" title="Tự bỏ số thứ tự (1., 2.), cột thừa từ Excel và tên trùng">✨ Làm sạch DS</button>
+          <button id="els-pk-clear-sample" type="button" style="border:none;background:none;color:#187e78;font-size:11.5px;font-weight:700;cursor:pointer;text-decoration:underline">Xóa tên mẫu / Nhập mới</button>
+        </span>
       </div>
     </details>`;
-  D.body.appendChild(pickerPop);
+  targetDoc.body.appendChild(pickerPop);
 
   const clsSel=pickerPop.querySelector('#els-pk-class');
   const stage=pickerPop.querySelector('#els-pk-stage');
@@ -1199,17 +2069,91 @@ function togglePickerPop(){
   const sumEl=pickerPop.querySelector('#els-pk-sum');
   const cntEl=pickerPop.querySelector('#els-pk-count');
   const noDup=pickerPop.querySelector('#els-pk-nodup');
+  const inlineBox=pickerPop.querySelector('#els-pk-inline-box');
+  const evalBox=pickerPop.querySelector('#els-pk-eval');
+  const evWho=pickerPop.querySelector('#els-ev-who');
+  const evNote=pickerPop.querySelector('#els-ev-note');
 
+  function hideInlineBox(){inlineBox.style.display='none';inlineBox.innerHTML='';}
+  function refreshEvalChips(){
+    evalBox.querySelectorAll('.els-ev-chip').forEach(b=>{
+      const k=b.dataset.evk,v=b.dataset.evv;
+      const active=evalState[k]===v;
+      b.classList.toggle('active',active);
+      b.classList.toggle('bad',active&&(v==='Chưa'||v==='Thiếu'));
+      b.classList.toggle('warn',active&&v==='Cần rèn');
+    });
+  }
+  const evLessonPreview=pickerPop.querySelector('#els-ev-lesson-preview');
+  function refreshScopeUI(){
+    evalBox.querySelectorAll('.els-ev-scope').forEach(b=>{
+      b.classList.toggle('active',b.dataset.evscope===evalState.scope);
+    });
+    if(evLessonPreview)evLessonPreview.textContent='↳ '+getTargetLessonLabel(evalState.scope);
+  }
+  evalBox.querySelectorAll('.els-ev-scope').forEach(btn=>btn.onclick=()=>{
+    evalState.scope=btn.dataset.evscope||'current';
+    window.ELS_PLAY_SFX?.('tap');
+    refreshScopeUI();
+  });
+
+  function openEvalFor(name){
+    pickedStudent=name;
+    evalState.thuoc='';evalState.doc='';evalState.viet='';
+    evNote.value='';
+    evWho.textContent='Ghi nhận: '+name;
+    evalBox.style.display='block';
+    refreshScopeUI();
+    refreshEvalChips();
+  }
+
+  evalBox.querySelectorAll('.els-ev-chip').forEach(btn=>btn.onclick=()=>{
+    const k=btn.dataset.evk,v=btn.dataset.evv;
+    evalState[k]=(evalState[k]===v)?'':v;
+    window.ELS_PLAY_SFX?.('tap');
+    refreshEvalChips();
+  });
+
+  pickerPop.querySelector('#els-ev-save').onclick=()=>{
+    if(!pickedStudent){window.ELS_TOAST('Hãy bấm Quay chọn HS trước khi lưu ghi nhận!','warn');return;}
+    const lessonTxt=getTargetLessonLabel(evalState.scope);
+    const now=new Date();
+    if(!evalState.thuoc&&!evalState.doc&&!evalState.viet&&!evNote.value.trim()){window.ELS_TOAST('Chọn ít nhất một tiêu chí hoặc ghi chú.','warn');return;}
+    try{addClassEvalLog({
+      isoDate:getIsoDateStr(now),
+      viDate:getViDateStr(now),
+      enDate:getEnglishBoardDate(now),
+      className:curClass,
+      student:pickedStudent,
+      lesson:lessonTxt,
+      thuoc:evalState.thuoc,
+      doc:evalState.doc,
+      viet:evalState.viet,
+      note:evNote.value.trim()
+    });}catch{window.ELS_TOAST('Không lưu được ghi nhận. Kiểm tra bộ nhớ máy.','warn');return;}
+    window.ELS_PLAY_SFX?.('correct');
+    window.ELS_TOAST(`💾 Đã lưu ghi nhận cho ${pickedStudent} (Lớp ${curClass})!`,'ok',2800);
+    pickedStudent='';evalBox.style.display='none';
+  };
+
+  pickerPop.querySelector('#els-pk-open-log').onclick=()=>{
+    closePickerPop();
+    window.ELS_OPEN_CLASS_LOG(curClass);
+  };
+
+  function cancelPickerSpin(){if(pickerSpinTimer!==null){clearInterval(pickerSpinTimer);pickerSpinTimer=null;}stage.classList.remove('spinning');pickedStudent='';const btn=pickerPop?.querySelector('#els-pk-spin');if(btn)btn.disabled=false;}
   function rebuildSelect(targetClass){
+    cancelPickerSpin();
     classes=getPickerClassOptions();
     if(targetClass&&!classes.includes(targetClass)){
       classes.unshift(targetClass);
     }
     curClass=targetClass&&classes.includes(targetClass)?targetClass:(classes[0]||'7A1');
-    clsSel.innerHTML=classes.map(c=>`<option value="${c.replace(/"/g,'&quot;')}"${c===curClass?' selected':''}>Lớp ${c}</option>`).join('');
+    clsSel.innerHTML=classes.map(c=>`<option value="${escHtml(c)}"${c===curClass?' selected':''}>Lớp ${escHtml(c)}</option>`).join('');
     setCurrentPickerClass(curClass);
     ta.value=getRosterForClass(curClass);
     stage.textContent=`Bấm Quay để chọn (Lớp ${curClass})`;
+    evalBox.style.display='none';
     updateCount();
   }
 
@@ -1221,10 +2165,11 @@ function togglePickerPop(){
   }
 
   function switchClass(nextCls){
+    cancelPickerSpin();
     curClass=nextCls;
     setCurrentPickerClass(curClass);
     if(![...clsSel.options].some(o=>o.value===curClass)){
-      const opt=D.createElement('option');
+      const opt=targetDoc.createElement('option');
       opt.value=curClass;
       opt.textContent='Lớp '+curClass;
       clsSel.appendChild(opt);
@@ -1232,6 +2177,8 @@ function togglePickerPop(){
     clsSel.value=curClass;
     ta.value=getRosterForClass(curClass);
     stage.textContent=`Bấm Quay để chọn (Lớp ${curClass})`;
+    evalBox.style.display='none';
+    hideInlineBox();
     updateCount();
   }
 
@@ -1240,51 +2187,113 @@ function togglePickerPop(){
   clsSel.addEventListener('change',()=>switchClass(clsSel.value));
 
   pickerPop.querySelector('#els-pk-add-cls').onclick=()=>{
-    const entered=window.prompt('Nhập tên lớp cần thêm (ví dụ: 7A4 hoặc 7B1):','');
-    const clean=(entered||'').trim();
-    if(!clean)return;
-    setRosterForClass(clean, getRosterForClass(clean));
-    switchClass(clean);
-    window.ELS_TOAST(`Đã chuyển sang danh sách lớp ${clean}!`,'ok',2200);
+    inlineBox.style.display='flex';
+    inlineBox.innerHTML=`<input id="els-pk-new-cls" type="text" placeholder="Tên lớp (VD: 7A4, 7B1)" style="flex:1;min-width:110px;padding:5px 8px;border:1px solid #b9cbc4;border-radius:7px;font-size:12.5px;background:#fff;color:#1b2d29">
+      <button id="els-pk-new-ok" type="button" class="els-v2-btn primary" style="padding:5px 9px;font-size:12px">Thêm</button>
+      <button id="els-pk-new-no" type="button" class="els-v2-btn" style="padding:5px 8px;font-size:12px">Hủy</button>`;
+    const inp=inlineBox.querySelector('#els-pk-new-cls');
+    const doAdd=()=>{
+      const clean=(inp.value||'').trim();
+      if(!clean)return;
+      setRosterForClass(clean, getRosterForClass(clean));
+      switchClass(clean);
+      window.ELS_TOAST(`Đã chuyển sang danh sách lớp ${clean}!`,'ok',2200);
+    };
+    inlineBox.querySelector('#els-pk-new-ok').onclick=doAdd;
+    inlineBox.querySelector('#els-pk-new-no').onclick=hideInlineBox;
+    inp.addEventListener('keydown',ev=>{if(ev.key==='Enter')doAdd();else if(ev.key==='Escape')hideInlineBox();});
+    inp.focus();
   };
 
   pickerPop.querySelector('#els-pk-del-cls').onclick=()=>{
     const target=clsSel.value||curClass;
     if(!target)return;
-    const ok=window.confirm(`Xóa lớp "${target}" cùng danh sách tên học sinh của lớp này?`);
-    if(!ok)return;
-    deleteRosterForClass(target);
-    const nextList=getPickerClassOptions();
-    const nextCls=nextList[0]||'7A1';
-    setRosterForClass(nextCls, getRosterForClass(nextCls));
-    rebuildSelect(nextCls);
-    window.ELS_TOAST(`Đã xóa lớp ${target} và chuyển sang lớp ${nextCls}!`,'info',2600);
+    inlineBox.style.display='flex';
+    inlineBox.innerHTML=`<span style="flex:1;font-size:12px;color:#991b1b;font-weight:700">Xóa lớp ${target.replace(/</g,'&lt;')} và danh sách?</span>
+      <button id="els-pk-del-ok" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px;background:#dc2626;color:#fff;border-color:#b91c1c">Xóa</button>
+      <button id="els-pk-del-no" type="button" class="els-v2-btn" style="padding:5px 8px;font-size:12px">Hủy</button>`;
+    inlineBox.querySelector('#els-pk-del-ok').onclick=()=>{
+      deleteRosterForClass(target);
+      const nextList=getPickerClassOptions();
+      const nextCls=nextList[0]||'7A1';
+      setRosterForClass(nextCls, getRosterForClass(nextCls));
+      hideInlineBox();
+      rebuildSelect(nextCls);
+      window.ELS_TOAST(`Đã xóa lớp ${target} và chuyển sang lớp ${nextCls}!`,'info',2600);
+    };
+    inlineBox.querySelector('#els-pk-del-no').onclick=hideInlineBox;
   };
 
   pickerPop.querySelector('#els-pk-clear-sample').onclick=()=>{
+    cancelPickerSpin();
     ta.value='';
     setRosterForClass(curClass,'');
     getPickedSetForClass(curClass).clear();
     stage.textContent=`Đã xóa danh sách lớp ${curClass}`;
+    evalBox.style.display='none';
     ta.focus();
     updateCount();
   };
+
+  function cleanRosterText(raw){
+    const seen=new Set();
+    const out=[];
+    String(raw||'').split(/\r?\n/).forEach(line=>{
+      let s=line.trim();
+      if(!s)return;
+      if(s.includes('\t')){
+        const cols=s.split('\t').map(c=>c.trim()).filter(Boolean);
+        const nameCol=cols.find(c=>/[A-Za-zÀ-ỹ]{2,}/.test(c)&&!/^(stt|họ.*tên|lớp|điểm|ghi chú)$/i.test(c));
+        s=nameCol||'';
+      }
+      s=s.replace(/^\d{1,3}\s*[\.)\-–:]\s*/,'').replace(/^\d{1,3}\s+(?=[A-Za-zÀ-ỹ])/,'').trim();
+      if(!s||/^(stt|họ và tên|họ tên|danh sách|tên học sinh)$/i.test(s))return;
+      const key=s.toLowerCase();
+      if(!seen.has(key)){seen.add(key);out.push(s);}
+    });
+    return out.join('\n');
+  }
+
+  ta.addEventListener('paste',ev=>{
+    const clip=(ev.clipboardData||window.clipboardData)?.getData('text');
+    if(!clip)return;
+    if(/\t|^\s*\d+[\.)\-\s]/m.test(clip)){
+      ev.preventDefault();
+      const cleaned=cleanRosterText(clip);
+      ta.value=cleaned;
+      setRosterForClass(curClass,cleaned);
+      updateCount();
+      window.ELS_TOAST(`✨ Đã tự làm sạch ${cleaned?cleaned.split('\n').length:0} tên học sinh dán từ Excel/Word!`,'ok',2600);
+    }
+  });
+
+  pickerPop.querySelector('#els-pk-clean-list')?.addEventListener('click',()=>{
+    const cleaned=cleanRosterText(ta.value);
+    ta.value=cleaned;
+    setRosterForClass(curClass,cleaned);
+    updateCount();
+    window.ELS_TOAST(`✨ Đã làm sạch danh sách còn ${cleaned?cleaned.split('\n').length:0} học sinh!`,'ok',2400);
+  });
 
   ta.addEventListener('input',()=>{
     setRosterForClass(curClass,ta.value);
     updateCount();
   });
 
-  pickerPop.querySelector('#els-pk-x').onclick=()=>{pickerPop.remove();pickerPop=null;};
+  pickerPop.querySelector('#els-pk-x').onclick=closePickerPop;
 
   pickerPop.querySelector('#els-pk-reset').onclick=()=>{
+    cancelPickerSpin();
     getPickedSetForClass(curClass).clear();
     stage.textContent=`Đã đặt lại vòng mới (Lớp ${curClass})`;
+    evalBox.style.display='none';
     updateCount();
     window.ELS_TOAST(`Đã xóa lịch sử gọi tên lớp ${curClass} trong lượt này!`,'info',2000);
   };
 
   pickerPop.querySelector('#els-pk-spin').onclick=()=>{
+    if(pickerSpinTimer!==null)return;
+    pickedStudent='';
     const names=ta.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     if(!names.length){
       window.ELS_TOAST(`Lớp ${curClass} chưa có tên học sinh. Hãy dán danh sách vào ô bên dưới!`,'warn',3400);
@@ -1297,18 +2306,22 @@ function togglePickerPop(){
       pool=names;
       window.ELS_TOAST(`Đã gọi hết lớp ${curClass}, bắt đầu vòng mới!`,'info',2200);
     }
+    evalBox.style.display='none';
     stage.classList.add('spinning');
     let ticks=0;
-    const iv=setInterval(()=>{
+    const spinClass=curClass,spinPanel=pickerPop,spinBtn=pickerPop.querySelector('#els-pk-spin');spinBtn.disabled=true;
+    pickerSpinTimer=setInterval(()=>{
+      if(pickerPop!==spinPanel||curClass!==spinClass){cancelPickerSpin();return;}
       stage.textContent=pool[Math.floor(Math.random()*pool.length)];
       ticks++;
       if(ticks>=16){
-        clearInterval(iv);
+        clearInterval(pickerSpinTimer);pickerSpinTimer=null;spinBtn.disabled=false;
         const winner=pool[Math.floor(Math.random()*pool.length)];
         if(noDup.checked)calledSet.add(winner);
         stage.classList.remove('spinning');
         stage.textContent='🎉 '+winner;
         updateCount();
+        openEvalFor(winner);
         playBeep();
       }
     },65);
@@ -1336,7 +2349,7 @@ else setTimeout(attachPickerBtn,50);
 
 
 /* ========== 13. SERVICE WORKER + NHÃN TRẠNG THÁI MẠNG + TẢI SẴN HỌC NGOẠI TUYẾN (V3) ========== */
-const MODULE_CACHE_NAME='els7-modules-v3';
+const MODULE_CACHE_NAME='els7-modules-v4-hub';
 const IS_WEB_MODE=/^https?:$/i.test(location.protocol);
 
 if(IS_WEB_MODE&&'serviceWorker' in navigator){
@@ -1359,19 +2372,19 @@ async function isUnitCached(u){
   try{
     const cache=await caches.open(MODULE_CACHE_NAME);
     const urls=getUnitAssets(u);
-    const m=await cache.match(urls[1],{ignoreSearch:true});
-    return !!m;
+    const m=await Promise.all(urls.map(url=>cache.match(url,{ignoreSearch:true})));
+    return m.every(Boolean);
   }catch{return false;}
 }
 
-async function cacheUnitAssets(u){
+async function cacheUnitAssets(u,refresh=false){
   if(!IS_WEB_MODE||!('caches' in window))return true;
   const cache=await caches.open(MODULE_CACHE_NAME);
   const urls=getUnitAssets(u);
   for(const url of urls){
     const hit=await cache.match(url,{ignoreSearch:true});
-    if(!hit){
-      const res=await fetch(url,{cache:'no-cache'});
+    if(refresh||!hit){
+      const res=await fetch(refresh?url+'?els_refresh='+Date.now():url,{cache:'no-cache'});
       if(!res.ok)throw new Error('HTTP '+res.status);
       await cache.put(url,res);
     }
@@ -1395,8 +2408,8 @@ async function getCachedUnitSet(cfg){
     const cache=await caches.open(MODULE_CACHE_NAME);
     await Promise.all(cfg.map(async u=>{
       const urls=getUnitAssets(u);
-      const hit=await cache.match(urls[1],{ignoreSearch:true});
-      if(hit)set.add(u.n);
+      const hits=await Promise.all(urls.map(url=>cache.match(url,{ignoreSearch:true})));
+      if(hits.every(Boolean))set.add(u.n);
     }));
   }catch{}
   return set;
@@ -1413,7 +2426,7 @@ function ensureNetBadge(){
     netPillEl.id='els-net-pill';
     netPillEl.className='els-net-pill online';
     netPillEl.onclick=()=>{
-      const qLen=getSheetQueue().length;
+      const qLen=pendingCount();
       if(qLen>0){
         if(navigator.onLine)window.ELS_SYNC_QUEUE(false);
         else window.ELS_TOAST(`Đang ngoại tuyến · Có ${qLen} bài trong hàng đợi, sẽ tự gửi Google Sheets ngay khi có mạng!`,'warn',4200);
@@ -1431,7 +2444,7 @@ function ensureNetBadge(){
 window.ELS_UPDATE_NET_BADGE=(syncing=false)=>{
   const el=ensureNetBadge();
   if(!el)return;
-  const qLen=getSheetQueue().length;
+  let qLen=0;try{qLen=roleQueue().length;}catch{el.className='els-net-pill offline';el.textContent='⚠️ Hàng đợi cần kiểm tra';return;}
   const online=navigator.onLine;
   el.classList.remove('online','offline','syncing');
   if(syncing){
@@ -1445,7 +2458,7 @@ window.ELS_UPDATE_NET_BADGE=(syncing=false)=>{
   }else{
     el.classList.add('offline');
     el.textContent=qLen?`🟠 Ngoại tuyến · Chờ gửi (${qLen})`:'🟠 Ngoại tuyến · Lưu trên máy';
-    el.title='Đang mất mạng. Kết quả được lưu an toàn trên máy và sẽ tự gửi khi có mạng lại.';
+    el.title='Đang mất mạng. Kết quả chờ trên máy; sẽ thử đồng bộ khi có mạng và đủ quyền.';
   }
 };
 
@@ -1462,11 +2475,11 @@ window.addEventListener('offline',()=>{
 if(D.readyState==='loading'){
   D.addEventListener('DOMContentLoaded',()=>{
     window.ELS_UPDATE_NET_BADGE(false);
-    if(navigator.onLine&&getSheetQueue().length)setTimeout(()=>window.ELS_SYNC_QUEUE(true),1500);
+    if(navigator.onLine&&pendingCount())setTimeout(()=>window.ELS_SYNC_QUEUE(true),1500);
   });
 }else{
   window.ELS_UPDATE_NET_BADGE(false);
-  if(navigator.onLine&&getSheetQueue().length)setTimeout(()=>window.ELS_SYNC_QUEUE(true),1500);
+  if(navigator.onLine&&pendingCount())setTimeout(()=>window.ELS_SYNC_QUEUE(true),1500);
 }
 
 /* Trình quản lý tải sẵn học ngoại tuyến (Dialog) */
@@ -1512,6 +2525,7 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
           <button id="els-off-hk1" class="els-v2-btn primary">📥 Tải sẵn HKI (8 bài)</button>
           <button id="els-off-hk2" class="els-v2-btn primary">📥 Tải sẵn HKII (8 bài)</button>
           <button id="els-off-all" class="els-v2-btn">📥 Tải cả năm (16 bài)</button>
+          <button id="els-off-refresh" class="els-v2-btn">↻ Cập nhật các bài đã tải</button>
           <button id="els-off-clear" class="els-v2-btn" style="color:#991b1b">🗑 Xóa đệm</button>
         </div>
         <div id="els-off-status" style="font-size:13px;font-weight:700;color:#187e78;min-height:18px"></div>
@@ -1525,7 +2539,7 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
     const progFill=dlg.querySelector('#els-off-fill');
     const listEl=dlg.querySelector('#els-off-list');
 
-    async function batchDownload(targets,label){
+    async function batchDownload(targets,label,refresh=false){
       if(busy)return;
       if(!navigator.onLine){window.ELS_TOAST('Cần có kết nối mạng để tải sẵn bài học!','warn');return;}
       busy=true;
@@ -1534,7 +2548,7 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
       for(const u of targets){
         statusEl.textContent=`Đang tải ${br.shortLabel(u.n)} (${done+1}/${targets.length})…`;
         progFill.style.width=Math.round((done/targets.length)*100)+'%';
-        try{await cacheUnitAssets(u);ok++;}catch{}
+        try{await cacheUnitAssets(u,refresh);ok++;}catch{}
         done++;
       }
       progFill.style.width='100%';
@@ -1546,8 +2560,9 @@ window.ELS_OPEN_OFFLINE_MANAGER=async()=>{
     dlg.querySelector('#els-off-hk1').onclick=()=>batchDownload(cfg.filter(u=>(u.semester||'hk1')==='hk1'),'HKI');
     dlg.querySelector('#els-off-hk2').onclick=()=>batchDownload(cfg.filter(u=>u.semester==='hk2'),'HKII');
     dlg.querySelector('#els-off-all').onclick=()=>batchDownload(cfg,'Cả năm');
+    dlg.querySelector('#els-off-refresh').onclick=()=>{const targets=cfg.filter(u=>cachedSet.has(u.n));if(!targets.length){window.ELS_TOAST('Chưa có bài tải sẵn.','info');return;}batchDownload(targets,'Cập nhật học liệu',true);};
     dlg.querySelector('#els-off-clear').onclick=async()=>{
-      if(busy)return;
+      if(busy||!confirm('Xóa toàn bộ học liệu đã tải ngoại tuyến? Tiến độ học và sổ ghi nhận vẫn được giữ.'))return;
       await caches.delete(MODULE_CACHE_NAME);
       window.ELS_TOAST('Đã xóa bộ nhớ đệm các bài học ngoại tuyến!','info',2600);
       await renderModal();
@@ -1724,7 +2739,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
         const u=new Utter(clean);
         const voices=targetWin.speechSynthesis.getVoices()||[];
         const enVoices=voices.filter(v=>/^en[-_]/i.test(v.lang));
-        const best=enVoices.find(v=>/en[-_](gb|us)/i.test(v.lang)&&/natural|neural|google|samantha|daniel|karen|aria/i.test(v.name))
+        const best=enVoices.find(v=>/^en[-_]gb/i.test(v.lang))||enVoices.find(v=>/en[-_](gb|us)/i.test(v.lang)&&/natural|neural|google|samantha|daniel|karen|aria/i.test(v.name))
           ||enVoices.find(v=>/en[-_](gb|us)/i.test(v.lang))
           ||enVoices[0];
         if(best)u.voice=best;
@@ -1803,26 +2818,17 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     decorate();
     if(!doc.body.dataset.elsPronunObsReady){
       doc.body.dataset.elsPronunObsReady='1';
-      const mo=new MutationObserver(()=>decorate());
+      let raf=false;
+      const mo=new MutationObserver(()=>{
+        if(raf)return;
+        raf=true;
+        requestAnimationFrame(()=>{raf=false;decorate();});
+      });
       mo.observe(doc.body,{childList:true,subtree:true});
     }
   }
 
-  function hookIframe(){
-    const frame=D.getElementById('lesson-frame');
-    if(!frame)return;
-    const attach=()=>{
-      try{
-        const idoc=frame.contentDocument;
-        if(idoc&&idoc.body)enhanceDoc(idoc);
-      }catch{}
-    };
-    frame.addEventListener('load',attach);
-    setInterval(attach,800);
-  }
-
-  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',hookIframe);
-  else hookIframe();
+  registerLessonEnhancer(enhanceDoc);
 })();
 
 
@@ -1848,10 +2854,14 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     if(opts.stage!==undefined&&opts.stage!==null&&Number(opts.stage)>0){
       params.set('stage',String(Number(opts.stage)));
     }
-    if(opts.includeSheet){
+    if(opts.includeSheet&&getTeacherSheetProfile()?.sheetId){
       const sUrl=getSheetUrl();
       if(sUrl&&/^https:\/\/script\.google\.com\//i.test(sUrl)){
         params.set('sheet',sUrl);
+      }
+      const sId=getTeacherSheetProfile()?.sheetId||'';
+      if(sId){
+        params.set('sid',sId);
       }
     }
     return `${base}?${params.toString()}`;
@@ -1966,9 +2976,11 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
   function closeLinkPop(){
     if(linkPop){linkPop.remove();linkPop=null;}
   }
+  registerPopCloser(closeLinkPop);
 
   function toggleShareLinkPop(){
     if(linkPop){closeLinkPop();return;}
+    closeOtherTeacherPops(closeLinkPop);
     const br=window.ELS_BRIDGE;
     const cur=br?.getCurrent?.();
     if(!br||!cur){
@@ -1979,7 +2991,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     const unitObj=cfg.find(x=>x.n===cur.unit);
     const lName=unitObj?.lessons?.[cur.lesson-1]||('Tiết '+cur.lesson);
     const label=`${br.shortLabel(cur.unit)} · ${lName}`;
-    const hasSheet=!!(getSheetUrl()&&/^https:\/\/script\.google\.com\//i.test(getSheetUrl()));
+    const hasSheet=!!(getTeacherSheetProfile()?.sheetId&&validGatewayUrl(getSheetUrl()));
     const curStage=Number(cur.stage||0);
     const stageName=STAGE_NAMES[curStage]||'Warm-up';
 
@@ -2005,6 +3017,14 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
         </label>
       </div>
       ${!IS_WEB_MODE?'<div style="font-size:11.5px;color:#8a5a00;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 8px;margin-bottom:8px">Đang mở bản máy tính — link tự trỏ về bản trực tuyến GitHub Pages để HS mở được trên điện thoại.</div>':''}
+      <div style="display:flex;gap:10px;align-items:center;background:#f4faf8;border:1px solid #cce2dc;border-radius:10px;padding:8px 10px;margin-bottom:9px">
+        <canvas id="els-lk-qr" width="96" height="96" style="width:96px;height:96px;background:#fff;border-radius:6px;border:1px solid #d5e4df;flex-shrink:0"></canvas>
+        <div style="font-size:12px;color:#35524d;line-height:1.4">
+          <div style="font-weight:800;color:#125c58;margin-bottom:3px">📱 Mã QR vào thẳng tiết học</div>
+          <div>Học sinh hoặc GV dự giờ quét mã là mở đúng tiết này (tự kèm sổ Google Sheets của bạn).</div>
+          <button id="els-lk-qr-big" type="button" class="els-v2-btn" style="margin-top:6px;padding:4px 9px;font-size:12px">🔍 Phóng to QR chiếu lớp</button>
+        </div>
+      </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button id="els-lk-copy" type="button" class="els-v2-btn primary" style="flex:1;justify-content:center">📋 Sao chép link</button>
         <button id="els-lk-zalo" type="button" class="els-v2-btn" style="flex:1;justify-content:center">💬 Chép tin Zalo</button>
@@ -2015,6 +3035,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     const stageCb=linkPop.querySelector('#els-lk-stage');
     const sheetCb=linkPop.querySelector('#els-lk-sheet');
 
+    const qrCanvas=linkPop.querySelector('#els-lk-qr');
     function refreshLink(){
       const latest=br.getCurrent?.()||cur;
       const u=buildStudentLessonUrl(latest.unit,latest.lesson,{
@@ -2022,6 +3043,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
         includeSheet:sheetCb.checked
       });
       urlInput.value=u;
+      try{window.ELS_DRAW_QR?.(qrCanvas,u,96);}catch{}
       return u;
     }
 
@@ -2030,6 +3052,20 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     stageCb.addEventListener('change',refreshLink);
     sheetCb.addEventListener('change',refreshLink);
     linkPop.querySelector('#els-lk-x').onclick=closeLinkPop;
+    linkPop.querySelector('#els-lk-qr-big').onclick=()=>{
+      const u=refreshLink();
+      const qDlg=D.createElement('dialog');
+      qDlg.style.cssText='max-width:440px;width:92vw;border:1px solid #cbd9d3;border-radius:18px;padding:20px;text-align:center;font-family:"Segoe UI",system-ui,Arial,sans-serif;color:#143834';
+      qDlg.innerHTML=`<h3 style="margin:0 0 6px;font-size:19px;color:#125c58">📱 Quét mã vào thẳng bài học</h3>
+        <p style="margin:0 0 12px;font-size:14px;color:#4f635e;font-weight:700">${label}</p>
+        <canvas id="els-qr-modal-cv" width="280" height="280" style="width:280px;height:280px;max-width:76vw;height:auto;border:2px solid #d2e4de;border-radius:12px;background:#fff;padding:8px"></canvas>
+        <p style="margin:10px 0 14px;font-size:12px;color:#5a6965;word-break:break-all">${u.replace(/</g,'&lt;')}</p>
+        <button id="els-qr-modal-close" type="button" style="padding:9px 20px;border-radius:10px;border:none;background:#187e78;color:#fff;font-weight:750;font-size:14.5px;cursor:pointer">Đóng</button>`;
+      D.body.appendChild(qDlg);
+      try{window.ELS_DRAW_QR?.(qDlg.querySelector('#els-qr-modal-cv'),u,280);}catch{}
+      qDlg.querySelector('#els-qr-modal-close').onclick=()=>{qDlg.close();qDlg.remove();};
+      qDlg.showModal();
+    };
 
     linkPop.querySelector('#els-lk-copy').onclick=async()=>{
       const u=refreshLink();
@@ -2130,7 +3166,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
           const sel=card.querySelector('select');
           const lNum=Number(sel?.value)||1;
           const lName=u.lessons?.[lNum-1]||('Tiết '+lNum);
-          const hasSheet=!!(getSheetUrl()&&/^https:\/\/script\.google\.com\//i.test(getSheetUrl()));
+          const hasSheet=!!(getTeacherSheetProfile()?.sheetId&&validGatewayUrl(getSheetUrl()));
           const link=buildStudentLessonUrl(u.n,lNum,{includeSheet:hasSheet});
           if(await copyTextSafe(link)){
             window.ELS_TOAST(`Đã chép link riêng: ${br.shortLabel(u.n)} · ${lName}! 🔗`,'ok',3000);
@@ -2151,4 +3187,3411 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
   }
 })();
 
+
+
+/* ========== 15. GHIM THÔNG MINH DỮ LIỆU BÀI ĐỌC / HỘI THOẠI SONG SONG & MỞ RỘNG 100% KHI ẨN (V14.1) ========== */
+(function initSmartLesson1Pin(){
+  const CONV_NEED_RE=/\b(conversation|dialogue|dialog|true\s*\/\s*false|t\s*\(true\)|read\s+again|in\s+the\s+conversation|from\s+the\s+conversation)\b/i;
+
+  function enhanceDoc(doc){
+    if(!doc||!doc.body)return;
+
+    if(!doc.body.dataset.elsSmartPinCss){
+      doc.body.dataset.elsSmartPinCss='1';
+      const st=doc.createElement('style');
+      st.id='els-smart-pin-style';
+      st.textContent=`
+        /* Mở rộng 100% chiều ngang khi ẩn cột dữ liệu (độ ưu tiên cao nhất, thắng mọi rule :is(...) của module) */
+        html[data-els-layout="unit3"] body #screen .els-ref-collapsed.els-ref-collapsed,
+        body #screen .els-ref-collapsed.els-ref-collapsed{
+          display:block !important;
+          grid-template-columns:minmax(0,1fr) !important;
+          width:100% !important;
+          max-width:none !important;
+        }
+        html[data-els-layout="unit3"] body #screen .els-ref-collapsed > .els-ref-col-hidden,
+        body #screen .els-ref-collapsed > .els-ref-col-hidden{
+          display:none !important;
+        }
+        html[data-els-layout="unit3"] body #screen .els-ref-collapsed > .els-ex-col-expanded,
+        body #screen .els-ref-collapsed > .els-ex-col-expanded{
+          display:block !important;
+          width:100% !important;
+          max-width:none !important;
+          grid-column:1 / -1 !important;
+        }
+        html[data-els-layout="unit3"] body #screen .els-ref-collapsed > .els-ex-col-expanded .panel,
+        html[data-els-layout="unit3"] body #screen .els-ref-collapsed > .els-ex-col-expanded .subpane,
+        html[data-els-layout="unit3"] body #screen .els-ref-collapsed > .els-ex-col-expanded .question{
+          width:100% !important;
+          max-width:none !important;
+        }
+
+        /* Bố cục song song 2 cột gọn gàng, ghim mượt toàn bộ chiều cao khung hình khi cuộn câu hỏi */
+        html[data-els-layout="unit3"] body #screen :is([class*="-reference-grid"],.reading-grid,.compact-reading-grid,.review-exercise-grid:has(>.reference-pin)):not(.els-ref-collapsed){
+          display:grid !important;
+          grid-template-columns:minmax(0,0.95fr) minmax(0,1.15fr) !important;
+          gap:14px !important;
+          align-items:start !important;
+          width:100% !important;
+          max-width:none !important;
+        }
+        html[data-els-layout="unit3"] body #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.review-exercise-grid>.reference-pin).els-keep-sticky-ref,
+        html[data-els-layout="unit3"] body #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.review-exercise-grid>.reference-pin):not(.els-audio-reference){
+          position:sticky !important;
+          top:var(--els-sticky-top,56px) !important;
+          align-self:start !important;
+          max-height:calc(100dvh - var(--els-sticky-top,56px) - 10px) !important;
+          overflow-y:auto !important;
+          overflow-x:hidden !important;
+          overscroll-behavior:contain !important;
+          z-index:4 !important;
+          padding-right:2px !important;
+        }
+        /* Tinh gọn phần đầu & thanh chọn giọng đọc trong cột ghim bên trái để hiện được nhiều dòng hội thoại/bài đọc nhất */
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) > .panel{
+          padding:10px 12px !important;
+          margin-bottom:0 !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) :is(h2,h3,h4){
+          font-size:17px !important;
+          line-height:1.25 !important;
+          margin:0 0 6px !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) :is(.inline-audio-settings,.hk-settings,.u4-voice-tools,.reading-settings){
+          font-size:12px !important;
+          padding:4px 7px !important;
+          gap:4px 6px !important;
+          margin:0 0 6px !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) :is(.inline-audio-settings,.hk-settings,.u4-voice-tools,.reading-settings) :is(select,button,label){
+          font-size:12px !important;
+          padding:3px 6px !important;
+          min-height:26px !important;
+          max-width:138px !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) .dialogue > .row,
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) .panel > .row{
+          gap:5px !important;
+          margin:0 0 6px !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) .dialogue > .row button,
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) .panel > .row button,
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) .line-tools button{
+          font-size:12.5px !important;
+          line-height:1.2 !important;
+          padding:4px 9px !important;
+          min-height:28px !important;
+          border-radius:7px !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) :is(.speaker-line,.dialogue-line,.u4-dialogue-line,.mono-sentence-row){
+          font-size:clamp(15.5px,1.32vw,18.5px) !important;
+          line-height:1.45 !important;
+          padding:5px 0 !important;
+        }
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) :is(p,.reading-text,.passage,.review-source){
+          font-size:clamp(15.5px,1.32vw,18.5px) !important;
+          line-height:1.48 !important;
+        }
+        /* Audio nằm bên trong cột bài đọc/hội thoại ghim luôn dính gọn ở đầu cột */
+        #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin) :is(.els-track-pin,.pinned-audio,.audio-block,.audio){
+          position:sticky !important;
+          top:0 !important;
+          z-index:8 !important;
+          margin:0 0 6px !important;
+          padding:4px 6px !important;
+          background:var(--paper,#fffdf8) !important;
+        }
+        @media(max-width:760px){
+          html[data-els-layout="unit3"] body #screen :is([class*="-reference-grid"],.reading-grid,.compact-reading-grid,.review-exercise-grid:has(>.reference-pin)):not(.els-ref-collapsed){
+            grid-template-columns:minmax(0,1fr) !important;
+          }
+          html[data-els-layout="unit3"] body #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.review-exercise-grid>.reference-pin).els-keep-sticky-ref{
+            position:static !important;
+            max-height:42vh !important;
+          }
+        }
+
+        /* Thanh nút bật/tắt dữ liệu gọn gàng, không bị phóng chữ theo .u5-content */
+        .els-pin-toggle-bar{
+          display:flex !important;align-items:center !important;justify-content:flex-end !important;gap:8px !important;
+          margin:0 0 8px 0 !important;
+        }
+        #screen .els-pin-toggle-btn,
+        .els-pin-toggle-btn{
+          display:inline-flex !important;align-items:center !important;gap:6px !important;
+          padding:6px 12px !important;border-radius:8px !important;min-height:32px !important;
+          border:1.5px solid #187e78 !important;background:#eef7f5 !important;color:#146b66 !important;
+          font-family:"Segoe UI",system-ui,Arial,sans-serif !important;
+          font-size:13.5px !important;line-height:1.25 !important;font-weight:750 !important;cursor:pointer !important;
+          transition:background .15s,color .15s;
+        }
+        #screen .els-pin-toggle-btn:hover,
+        .els-pin-toggle-btn:hover{background:#187e78 !important;color:#ffffff !important}
+        #screen .els-pin-toggle-btn.is-shown,
+        .els-pin-toggle-btn.is-shown{background:#187e78 !important;color:#ffffff !important}
+        #screen .els-pin-toggle-btn.is-shown:hover,
+        .els-pin-toggle-btn.is-shown:hover{background:#12635f !important}
+      `;
+      (doc.head||doc.body).appendChild(st);
+    }
+
+    function getActiveTabInfo(exCol){
+      const nav=exCol.querySelector('.subtabs, .week11-tabs');
+      if(!nav)return null;
+      const btns=[...nav.querySelectorAll('button')];
+      if(!btns.length)return null;
+      let idx=btns.findIndex(b=>b.classList.contains('active')||b.getAttribute('aria-pressed')==='true'||b.getAttribute('aria-selected')==='true');
+      if(idx<0)idx=0;
+      const label=(btns[idx]?.textContent||'').trim();
+
+      let paneText='';
+      const panes=[...exCol.querySelectorAll('.subpane, .week11-stack > *:not(nav)')].filter(el=>!el.hidden&&el.offsetParent!==null);
+      if(panes.length){
+        const heads=[...panes[0].querySelectorAll('h2, h3, h4, .panel-title, legend')].slice(0,3).map(h=>h.textContent||'').join(' ');
+        paneText=heads||(panes[0].textContent||'').slice(0,220);
+      }else{
+        const heads=[...exCol.querySelectorAll('h2, h3, h4')].slice(0,3).map(h=>h.textContent||'').join(' ');
+        paneText=heads;
+      }
+      return {nav,btns,idx,label,paneText};
+    }
+
+    function shouldPinConversation(info){
+      if(!info)return true;
+      if(info.idx===0)return true;
+      const combined=`${info.label} ${info.paneText}`;
+      return CONV_NEED_RE.test(combined);
+    }
+
+    function applyGridLayout(grid,refCol,exCol,showRef){
+      grid.classList.toggle('els-ref-collapsed',!showRef);
+      refCol.classList.toggle('els-ref-col-hidden',!showRef);
+      exCol.classList.toggle('els-ex-col-expanded',!showRef);
+      if(!showRef){
+        refCol.style.setProperty('display','none','important');
+        grid.style.setProperty('display','block','important');
+        grid.style.setProperty('grid-template-columns','minmax(0,1fr)','important');
+        grid.style.setProperty('width','100%','important');
+        exCol.style.setProperty('display','block','important');
+        exCol.style.setProperty('width','100%','important');
+        exCol.style.setProperty('max-width','none','important');
+        exCol.style.setProperty('grid-column','1 / -1','important');
+      }else{
+        refCol.style.removeProperty('display');
+        grid.style.removeProperty('display');
+        grid.style.removeProperty('grid-template-columns');
+        grid.style.removeProperty('width');
+        exCol.style.removeProperty('display');
+        exCol.style.removeProperty('width');
+        exCol.style.removeProperty('max-width');
+        exCol.style.removeProperty('grid-column');
+      }
+    }
+
+    function processGrids(){
+      const grids=doc.querySelectorAll('[class*="-reference-grid"], .compact-reading-grid, .reading-grid, .review-exercise-grid');
+      grids.forEach(grid=>{
+        if(grid.children.length<2)return;
+        const refCol=grid.firstElementChild;
+        const exCol=grid.children[1];
+        if(!refCol||!exCol)return;
+        if(!refCol.matches('[class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.reference-pin,.readable-source'))return;
+
+        // Đánh dấu giữ sticky cho mọi cột có văn bản bài đọc/hội thoại (ngăn .els-audio-reference vô hiệu hóa sticky)
+        const hasReadingOrConv=!!refCol.querySelector('.dialogue,.speaker-line,.commu-script,.u4-dialogue-line,.reading-text,.passage,.review-source,p,table');
+        if(hasReadingOrConv)refCol.classList.add('els-keep-sticky-ref');
+
+        const refHead=(refCol.querySelector('h2, h3, h4')?.textContent||refCol.textContent||'').slice(0,160);
+        const isConvRef=/Conversation\s*·\s*Dữ liệu đối chiếu|Dữ liệu đối chiếu/i.test(refHead)
+          &&!!refCol.querySelector('.dialogue, .speaker-line, .commu-script, .u4-dialogue-line');
+        const info=getActiveTabInfo(exCol);
+
+        // Chỉ gắn nút Ẩn/Hiện cho khung hội thoại bài 1 hoặc bài đọc song song có nút tab / nhiều câu hỏi
+        if(!isConvRef&&!hasReadingOrConv)return;
+
+        let bar=exCol.querySelector(':scope > .els-pin-toggle-bar');
+        let btn=bar?.querySelector('.els-pin-toggle-btn');
+        if(!bar){
+          bar=doc.createElement('div');
+          bar.className='els-pin-toggle-bar no-print';
+          btn=doc.createElement('button');
+          btn.type='button';
+          btn.className='els-pin-toggle-btn';
+          bar.appendChild(btn);
+          exCol.insertBefore(bar,exCol.firstChild);
+        }
+
+        const tabKey=info?(String(info.idx)+'|'+info.label):'single';
+        if(grid.dataset.elsLastTabKey!==tabKey){
+          grid.dataset.elsLastTabKey=tabKey;
+          delete grid.dataset.elsManualPin;
+        }
+
+        const autoShow=isConvRef?(info&&info.btns.length>=2?shouldPinConversation(info):true):true;
+        const showRef=grid.dataset.elsManualPin!==undefined?(grid.dataset.elsManualPin==='1'):autoShow;
+
+        applyGridLayout(grid,refCol,exCol,showRef);
+        btn.classList.toggle('is-shown',showRef);
+        if(isConvRef){
+          btn.textContent=showRef?'📌 Ẩn dữ liệu bài 1 (Mở rộng bài tập)':'📌 Hiện dữ liệu bài 1 (Hội thoại)';
+          btn.title=showRef?'Thu gọn cột hội thoại để câu hỏi mở rộng 100% chiều ngang':'Mở lại cột hội thoại bài 1 song song với câu hỏi';
+        }else{
+          btn.textContent=showRef?'📌 Ẩn bài đọc (Mở rộng bài tập)':'📌 Hiện bài đọc song song';
+          btn.title=showRef?'Ẩn bài đọc để bài tập dàn hết 100% chiều ngang':'Hiện lại bài đọc song song với câu hỏi';
+        }
+
+        if(!btn.dataset.elsBound){
+          btn.dataset.elsBound='1';
+          btn.addEventListener('click',()=>{
+            const currentlyShown=!grid.classList.contains('els-ref-collapsed');
+            grid.dataset.elsManualPin=currentlyShown?'0':'1';
+            processGrids();
+          });
+        }
+
+        if(info&&!info.nav.dataset.elsPinNavBound){
+          info.nav.dataset.elsPinNavBound='1';
+          info.nav.addEventListener('click',()=>{
+            setTimeout(processGrids,25);
+          });
+        }
+      });
+    }
+
+    processGrids();
+    if(!doc.body.dataset.elsSmartPinObs){
+      doc.body.dataset.elsSmartPinObs='1';
+      let rafPending=false;
+      const mo=new MutationObserver(()=>{
+        if(rafPending)return;
+        rafPending=true;
+        requestAnimationFrame(()=>{rafPending=false;processGrids();});
+      });
+      mo.observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','class','aria-pressed']});
+    }
+  }
+
+  registerLessonEnhancer(enhanceDoc);
+})();
+
+
+
+/* ========== 16. CĂN CHỈNH BỐ CỤC, GHIM FILE NGHE SGK GỌN (KHÔNG CHỌN GIỌNG), ẨN "YOUR ANSWER" THỪA (V14.3) ========== */
+(function initAutoLayoutPolish(){
+  // A. Căn chỉnh thanh công cụ trên trang cha (tránh tràn mép phải trên laptop 13–14 inch)
+  function injectParentAutoFit(){
+    if(D.getElementById('els-autofit-parent-style'))return;
+    const st=D.createElement('style');
+    st.id='els-autofit-parent-style';
+    st.textContent=`
+      body.learning .bar{
+        height:auto !important;
+        min-height:48px !important;
+        padding:6px 12px !important;
+      }
+      body.learning .simple-nav{
+        display:flex !important;
+        flex-wrap:wrap !important;
+        align-items:center !important;
+        gap:6px !important;
+        width:100% !important;
+      }
+      body[data-audience="teacher"].learning .simple-nav button{
+        font-size:13.5px !important;
+        line-height:1.25 !important;
+        padding:6px 10px !important;
+        border-radius:8px !important;
+        white-space:nowrap !important;
+      }
+      body[data-audience="student"].learning .simple-nav button{
+        font-size:13.5px !important;
+        line-height:1.25 !important;
+        padding:6px 10px !important;
+        border-radius:8px !important;
+        white-space:nowrap !important;
+      }
+      body.learning #lesson-frame{
+        height:calc(100dvh - var(--els-bar-h, 54px)) !important;
+        width:100% !important;
+        display:block !important;
+      }
+      @media(max-width:1100px){
+        body[data-audience="teacher"].learning .simple-nav button{
+          font-size:12.5px !important;
+          padding:5px 8px !important;
+        }
+      }
+    `;
+    (D.head||D.body).appendChild(st);
+
+    const syncBarHeight=()=>{
+      const bar=D.querySelector('#classroom .bar');
+      if(!bar)return;
+      const h=Math.ceil(bar.getBoundingClientRect().height);
+      if(h>20)D.documentElement.style.setProperty('--els-bar-h',h+'px');
+    };
+    const bar=D.querySelector('#classroom .bar');
+    if(bar&&typeof ResizeObserver!=='undefined'){
+      new ResizeObserver(syncBarHeight).observe(bar);
+    }
+    window.addEventListener('resize',syncBarHeight);
+    setTimeout(syncBarHeight,120);
+  }
+
+  // B. Căn chỉnh bên trong iframe tiết học (Dùng overflow-x: clip để KHÔNG làm hỏng position: sticky + ghim file nghe SGK gọn gàng)
+  function enhanceLessonDoc(doc){
+    if(!doc||!doc.body)return;
+
+    if(!doc.getElementById('els-autofit-lesson-style')){
+      const st=doc.createElement('style');
+      st.id='els-autofit-lesson-style';
+      st.textContent=`
+        /* QUAN TRỌNG: Dùng overflow-x: clip để position: sticky luôn hoạt động mượt */
+        html,body{
+          max-width:100% !important;
+          overflow-x:clip !important;
+          box-sizing:border-box !important;
+        }
+        #screen,
+        #screen .classroom-shell,
+        #screen .classroom-content,
+        #screen .u5-content,
+        #screen .subpane,
+        #screen .review-exercise-grid,
+        #screen .review-exercise-grid > div{
+          max-width:100% !important;
+          box-sizing:border-box !important;
+          overflow:visible !important;
+        }
+        /* Thanh step-toolbar luôn ghim trên cùng làm mốc */
+        html[data-els-layout="unit3"] #screen .classroom-content > .step-toolbar{
+          position:sticky !important;
+          top:0 !important;
+          z-index:25 !important;
+        }
+        /* Tắt sticky trên .subtabs để KHÔNG bị thanh file nghe / thanh từ vựng đè lên nút tab như ảnh chụp */
+        html[data-els-layout="unit3"] body #screen .u5-content .subtabs,
+        html[data-els-layout="unit3"] body #screen .subtabs{
+          position:static !important;
+          top:auto !important;
+          z-index:auto !important;
+          box-shadow:none !important;
+        }
+        /* GHIM FILE NGHE CỦA SÁCH (HKI + HKII + Review 1–4): 1 dòng gọn gàng, KHÔNG hiện thanh chọn giọng TTS */
+        html[data-els-layout="unit3"] body #screen .els-track-pin,
+        html[data-els-layout="unit3"] body #screen .pinned-audio:not(.els-track-holder),
+        html[data-els-layout="unit3"] body #screen .pinned-listening,
+        html[data-els-layout="unit3"] body #screen .els-auto-audio-pin{
+          position:sticky !important;
+          top:var(--els-sticky-top,52px) !important;
+          z-index:18 !important;
+          background:#eef8f5 !important;
+          border:1.5px solid #9fd0c2 !important;
+          border-radius:11px !important;
+          padding:6px 12px !important;
+          margin:4px 0 10px !important;
+          box-shadow:0 4px 14px rgba(16,62,58,0.13) !important;
+          max-width:100% !important;
+          display:flex !important;
+          align-items:center !important;
+          gap:8px 12px !important;
+          flex-wrap:wrap !important;
+        }
+        /* Ẩn hoàn toàn khung chọn giọng TTS (Voice A / Voice B / Thử tiếng / Stop) bên trong hộp file nghe SGK */
+        #screen :is(.audio,.pinned-audio,.pinned-listening,.els-track-pin,.els-auto-audio-pin,.audio-block) :is(.inline-audio-settings,.hk-settings,.u4-voice-tools){
+          display:none !important;
+        }
+        /* Tiêu đề file nghe gọn 1 dòng */
+        html[data-els-layout="unit3"] body #screen :is(.els-track-pin,.pinned-audio,.pinned-listening,.els-auto-audio-pin) > strong,
+        .els-audio-pin-tag{
+          font-family:"Segoe UI",system-ui,Arial,sans-serif !important;
+          font-size:14px !important;
+          line-height:1.25 !important;
+          font-weight:800 !important;
+          color:#125c58 !important;
+          white-space:nowrap !important;
+          display:inline-flex !important;
+          align-items:center !important;
+          gap:5px !important;
+          margin:0 !important;
+        }
+        html[data-els-layout="unit3"] body #screen :is(.els-track-pin,.pinned-audio,.pinned-listening,.els-auto-audio-pin) > audio{
+          display:block !important;
+          flex:1 1 260px !important;
+          width:100% !important;
+          max-width:560px !important;
+          height:36px !important;
+          margin:0 !important;
+        }
+        /* Nút tốc độ 0.8x siêu gọn dành riêng cho file nghe SGK (không cần chọn giọng) */
+        .els-track-slow-btn{
+          padding:4px 10px !important;
+          min-height:30px !important;
+          border-radius:999px !important;
+          border:1.5px solid #e6b85c !important;
+          background:#fff9eb !important;
+          color:#924d07 !important;
+          font-family:"Segoe UI",system-ui,Arial,sans-serif !important;
+          font-size:12.5px !important;
+          font-weight:800 !important;
+          line-height:1.2 !important;
+          cursor:pointer !important;
+          white-space:nowrap !important;
+          transition:background .15s,color .15s !important;
+        }
+        .els-track-slow-btn:hover{background:#f59e0b !important;color:#fff !important;border-color:#d97706 !important}
+        .els-track-slow-btn.active{background:#d97706 !important;color:#fff !important;border-color:#b45309 !important}
+
+        /* Hỗ trợ top động cho cột bài đọc khi phía trên có thanh file nghe đang ghim */
+        html[data-els-layout="unit3"] body #screen :is([class*="sticky-reference"],.reading-sticky,.compact-reading-reference,.review-exercise-grid>.reference-pin).els-keep-sticky-ref{
+          top:var(--els-ref-top, var(--els-sticky-top, 52px)) !important;
+          max-height:calc(100dvh - var(--els-ref-top, var(--els-sticky-top, 52px)) - 10px) !important;
+        }
+
+        /* Ẩn nhãn "Your answer" thừa sau khi ô nhập đã chuyển lên dòng câu hỏi */
+        #screen .year-inline-controls > label.els-orphan-label,
+        #screen .year-inline-controls > label:not(:has(input:not([type="hidden"]),select,textarea)){
+          display:none !important;
+        }
+        /* Căn gọn nhóm nút Check ngay cạnh câu hỏi điền từ */
+        #screen .year-inline-controls{
+          display:inline-flex !important;
+          align-items:center !important;
+          gap:6px !important;
+          margin:2px 0 2px 6px !important;
+          vertical-align:middle !important;
+          flex-wrap:wrap !important;
+        }
+        #screen .year-inline-controls button,
+        #screen .entry-line > button{
+          font-size:14.5px !important;
+          line-height:1.2 !important;
+          padding:6px 13px !important;
+          min-height:34px !important;
+          border-radius:8px !important;
+          font-weight:700 !important;
+          vertical-align:middle !important;
+        }
+        #screen .question details > summary,
+        #screen .panel details > summary{
+          font-size:14.5px !important;
+          line-height:1.3 !important;
+          padding:4px 8px !important;
+        }
+        #screen input.year-inline{
+          min-width:6ch !important;
+          width:12ch !important;
+          max-width:min(100%,24ch) !important;
+          padding:2px 6px !important;
+          min-height:1.45em !important;
+          font-size:0.95em !important;
+        }
+        #screen .question{
+          padding:12px 14px !important;
+        }
+        #screen .question .prompt,
+        #screen .question .year-inline-sentence{
+          line-height:1.55 !important;
+          margin-bottom:6px !important;
+        }
+        /* Tự động căn gọn khung bài học trên màn hình laptop 13–14 inch (<= 1280px) */
+        @media(max-width:1280px){
+          html[data-els-layout="unit3"] #screen{
+            width:calc(100% - 20px) !important;
+            padding:10px 0 22px !important;
+          }
+          html[data-els-layout="unit3"] #screen .classroom-shell,
+          html[data-els-layout="unit3"] #screen .classroom-grid{
+            grid-template-columns:minmax(148px,176px) minmax(0,1fr) !important;
+            gap:12px !important;
+          }
+          html[data-els-layout="unit3"] #screen .classroom-rail{
+            padding:8px !important;
+          }
+          html[data-els-layout="unit3"] #screen .sequence-nav button{
+            font-size:13.5px !important;
+            padding:8px 10px !important;
+            white-space:normal !important;
+            text-align:left !important;
+          }
+          html[data-els-layout="unit3"] #screen .classroom-title h1{
+            font-size:clamp(24px,2.8vw,34px) !important;
+          }
+          html[data-els-layout="unit3"] #screen .u5-content .subtabs button{
+            font-size:14px !important;
+            padding:6px 11px !important;
+          }
+        }
+        @media print{
+          .els-audio-pin-tag,.els-track-slow-btn{display:none !important;}
+        }
+      `;
+      (doc.head||doc.body).appendChild(st);
+    }
+
+    function syncStickyOffsets(){
+      const tb=doc.querySelector('#screen .classroom-content > .step-toolbar');
+      const h=(tb&&tb.offsetParent!==null)?Math.ceil(tb.getBoundingClientRect().height):0;
+      const baseTop=(h>10?Math.min(h+4,76):6);
+      doc.documentElement.style.setProperty('--els-sticky-top',baseTop+'px');
+      doc.documentElement.style.setProperty('--reference-top',baseTop+'px');
+
+      // Tự động tính vị trí ghim xếp chồng khi trong cùng 1 bài vừa có File nghe vừa có Word Bank hoặc Bài đọc
+      const root=doc.getElementById('screen');
+      if(!root)return;
+      root.querySelectorAll('.panel').forEach(panel=>{
+        const pinAud=panel.querySelector(':scope > .pinned-audio:not(.els-track-holder), :scope > .els-track-pin, :scope > .els-auto-audio-pin, :scope > .pinned-listening');
+        const audH=(pinAud&&pinAud.offsetParent!==null)?Math.ceil(pinAud.getBoundingClientRect().height):0;
+        const stackedTop=(audH>15?(baseTop+audH+6):baseTop)+'px';
+        panel.querySelectorAll('.wordbank,.meaning-word-bank,.skills1-word-bank,.els-auto-wordbank,details.g7-reference').forEach(wb=>{
+          if(wb.closest('.question'))return;
+          wb.style.setProperty('--els-wb-top',stackedTop);
+        });
+        panel.querySelectorAll('.reference-pin,[class*="sticky-reference"],.reading-sticky,.compact-reading-reference').forEach(ref=>{
+          ref.style.setProperty('--els-ref-top',stackedTop);
+        });
+      });
+    }
+
+    function ensurePinnedListeningAudio(){
+      const root=doc.getElementById('screen');
+      if(!root)return;
+      root.querySelectorAll('audio').forEach(a=>{
+        if(a.closest('.line-tools'))return;
+        if(a.closest('details:not([open])'))return;
+
+        // Nạp metadata sẵn cho file audio nhúng nội bộ (data:audio/...) để hiện đúng tổng thời lượng thay vì 0:00 / 0:00
+        if(a.src&&a.src.startsWith('data:audio/')&&a.preload==='none'){
+          a.preload='metadata';
+        }
+
+        let holder=a.closest('.els-track-pin,.pinned-audio,.pinned-listening,.els-auto-audio-pin');
+        if(!holder){
+          const parent=a.parentElement;
+          if(!parent)return;
+          holder=doc.createElement('div');
+          holder.className='els-auto-audio-pin';
+          parent.insertBefore(holder,a);
+          holder.appendChild(a);
+        }else if(holder.classList.contains('els-track-holder')){
+          const inner=holder.querySelector('.els-track-pin');
+          if(inner)holder=inner;
+        }
+        if(!holder)return;
+
+        // Kiểm tra khung bọc ngoài .els-track-holder (HKI: Units 1–6 & Review 1–2) để ẩn nhãn strong & thanh chọn giọng bị tách bên ngoài
+        const outer=holder.parentElement?.classList?.contains('els-track-holder')?holder.parentElement:null;
+        let outerLabel='';
+        if(outer){
+          outer.querySelectorAll(':scope > .inline-audio-settings, :scope > .hk-settings, :scope > .u4-voice-tools').forEach(s=>{
+            s.style.setProperty('display','none','important');
+          });
+          const outerStrong=outer.querySelector(':scope > strong');
+          if(outerStrong){
+            const rawTxt=(outerStrong.textContent||'').replace(/^🎧\s*/,'').trim();
+            if(rawTxt&&!/^Track\s+\d+/i.test(rawTxt)&&!/^Textbook audio/i.test(rawTxt)){
+              outerLabel=rawTxt;
+            }
+            outerStrong.style.setProperty('display','none','important');
+          }
+          const outerSmall=outer.querySelector(':scope > small.vn');
+          if(outerSmall&&/^Track\s+\d+/i.test((outerSmall.textContent||'').trim())){
+            outerSmall.style.setProperty('display','none','important');
+          }
+        }
+
+        // Gỡ bỏ / ẩn hoàn toàn thanh chọn giọng TTS bên trong hộp file nghe của sách
+        holder.querySelectorAll('.inline-audio-settings,.hk-settings,.u4-voice-tools').forEach(s=>{
+          s.style.setProperty('display','none','important');
+        });
+
+        // Tránh trùng nhãn hoàn toàn ở cả HKI và HKII: chỉ giữ đúng 1 tiêu đề duy nhất kèm biểu tượng 🎧
+        const existingStrong=holder.querySelector(':scope > strong');
+        if(existingStrong){
+          holder.querySelectorAll(':scope > .els-audio-pin-tag').forEach(t=>t.remove());
+          const txt=(existingStrong.textContent||'').trim();
+          if(txt&&!txt.startsWith('🎧'))existingStrong.textContent='🎧 '+txt;
+        }else if(!holder.querySelector(':scope > .els-audio-pin-tag')){
+          const trk=a.dataset.track
+            ?(outerLabel?`Track ${a.dataset.track} · ${outerLabel}`:`Textbook audio · Track ${a.dataset.track}`)
+            :(outerLabel||'File nghe SGK');
+          const tag=doc.createElement('span');
+          tag.className='els-audio-pin-tag no-print';
+          tag.textContent='🎧 '+trk;
+          holder.insertBefore(tag,holder.firstChild);
+        }
+
+        // Gắn nút nghe chậm 🐢 0.8x siêu gọn trực tiếp cho file nghe SGK (không cần chọn giọng)
+        if(!holder.querySelector('.els-track-slow-btn')){
+          const sb=doc.createElement('button');
+          sb.type='button';
+          sb.className='els-track-slow-btn no-print';
+          sb.textContent='🐢 0.8x';
+          sb.title='Bật/tắt tốc độ nghe chậm 0.8x cho bài nghe sách giáo khoa';
+          sb.addEventListener('click',()=>{
+            const slow=!sb.classList.contains('active');
+            sb.classList.toggle('active',slow);
+            a.playbackRate=slow?0.8:1.0;
+            sb.textContent=slow?'🐢 0.8x (Đang bật)':'🐢 0.8x';
+          });
+          a.addEventListener('play',()=>{
+            if(sb.classList.contains('active'))a.playbackRate=0.8;
+            else a.playbackRate=1.0;
+          });
+          holder.appendChild(sb);
+        }
+      });
+    }
+
+    function cleanInlineControls(){
+      doc.querySelectorAll('.year-inline-controls > label').forEach(lbl=>{
+        const hasVisibleControl=!!lbl.querySelector('input:not([type="hidden"]),select,textarea');
+        if(!hasVisibleControl){
+          lbl.classList.add('els-orphan-label');
+          lbl.style.setProperty('display','none','important');
+        }
+      });
+    }
+
+    ensurePinnedListeningAudio();
+    cleanInlineControls();
+    syncStickyOffsets();
+
+    if(!doc.body.dataset.elsAutoFitObs){
+      doc.body.dataset.elsAutoFitObs='1';
+      let raf=false;
+      const mo=new MutationObserver(()=>{
+        if(raf)return;
+        raf=true;
+        requestAnimationFrame(()=>{
+          raf=false;
+          ensurePinnedListeningAudio();
+          cleanInlineControls();
+          syncStickyOffsets();
+        });
+      });
+      mo.observe(doc.body,{childList:true,subtree:true});
+      doc.defaultView?.addEventListener('resize',syncStickyOffsets);
+    }
+  }
+
+  registerLessonEnhancer(enhanceLessonDoc);
+  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',injectParentAutoFit);
+  else injectParentAutoFit();
+})();
+
+
+/* ========== 17. ĐỒNG HỒ BẤM GIỜ & GỌI TÊN NGẪU NHIÊN KHI FULL SCREEN + TINH GỌN NÚT KHÓA GV (V13) ========== */
+(function initFullscreenTeacherDock(){
+  if(D.body.dataset.audience!=='teacher')return;
+
+  // Thu gọn nút "Khóa giao diện GV" sang góc dưới-trái, mờ nhẹ để không đè góc bài học và Toast
+  function polishLockButton(){
+    if(D.getElementById('els-lock-polish-style'))return;
+    const st=D.createElement('style');
+    st.id='els-lock-polish-style';
+    st.textContent=`
+      #teacher-signout{
+        left:12px !important;
+        right:auto !important;
+        bottom:10px !important;
+        padding:6px 11px !important;
+        font-size:12.5px !important;
+        font-weight:700 !important;
+        opacity:0.48 !important;
+        transition:opacity .18s ease, transform .18s ease !important;
+        box-shadow:0 3px 10px rgba(0,0,0,.12) !important;
+      }
+      #teacher-signout:hover,
+      #teacher-signout:focus-visible{
+        opacity:1 !important;
+        transform:translateY(-1px) !important;
+      }
+      @media print{#teacher-signout{display:none !important;}}
+    `;
+    (D.head||D.body).appendChild(st);
+  }
+
+  function injectFsStylesAndDock(doc){
+    if(!doc||!doc.body)return;
+
+    if(!doc.getElementById('els-fs-tools-style')){
+      const st=doc.createElement('style');
+      st.id='els-fs-tools-style';
+      st.textContent=`
+        .els-fs-dock{
+          position:fixed;
+          right:16px;
+          bottom:16px;
+          z-index:2147483640;
+          display:none;
+          align-items:center;
+          gap:8px;
+          padding:6px 8px;
+          border-radius:999px;
+          background:rgba(16,41,36,0.92);
+          border:1px solid rgba(255,255,255,0.22);
+          box-shadow:0 10px 28px rgba(0,0,0,0.3);
+          backdrop-filter:blur(6px);
+          font-family:system-ui,'Segoe UI',Arial,sans-serif;
+        }
+        body.els-is-fullscreen .els-fs-dock{
+          display:inline-flex !important;
+        }
+        .els-fs-dock button{
+          padding:7px 13px !important;
+          border-radius:999px !important;
+          border:1px solid rgba(255,255,255,0.25) !important;
+          background:#187e78 !important;
+          color:#ffffff !important;
+          font:700 13.5px/1.2 system-ui,'Segoe UI',Arial,sans-serif !important;
+          cursor:pointer;
+          white-space:nowrap;
+          display:inline-flex;
+          align-items:center;
+          gap:5px;
+          transition:background .15s, transform .12s;
+        }
+        .els-fs-dock button:hover{background:#12635f !important;transform:translateY(-1px)}
+        .els-fs-dock button.active{background:#d97706 !important;border-color:#fbbf24 !important;color:#fff !important}
+        /* Popups & Toast hiển thị sắc nét ngay trong Full Screen */
+        .els-timer-pop.els-in-fs{
+          position:fixed;right:16px;bottom:72px;left:auto;top:auto;
+          z-index:2147483642;
+          background:#fffdf8;color:#223836;
+          border:1px solid #cbd9d3;border-radius:14px;
+          padding:14px 16px;
+          box-shadow:0 16px 40px rgba(16,38,35,0.34);
+          min-width:260px;max-width:min(340px,92vw);
+          font-family:system-ui,'Segoe UI',Arial,sans-serif;
+        }
+        .els-timer-pop.els-in-fs .els-timer-display{
+          font-size:40px;font-weight:800;text-align:center;
+          letter-spacing:2px;font-variant-numeric:tabular-nums;
+          margin:4px 0 10px;color:#187e78;
+        }
+        .els-timer-pop.els-in-fs .els-timer-display.urgent{color:#c92a2a;animation:elsFsPulse .8s infinite}
+        @keyframes elsFsPulse{0%,100%{opacity:1}50%{opacity:.45}}
+        .els-timer-pop.els-in-fs .els-timer-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+        .els-timer-pop.els-in-fs .els-timer-row button{
+          padding:6px 10px;border-radius:8px;border:1px solid #c9d7d1;
+          background:#f3f7f5;color:#223836;font-weight:700;font-size:13px;cursor:pointer;
+        }
+        .els-timer-pop.els-in-fs .els-timer-row button.primary{background:#187e78;color:#fff;border-color:#187e78}
+        .els-picker-pop.els-in-fs{
+          position:fixed;right:16px;bottom:72px;top:auto;
+          width:335px;max-width:92vw;max-height:calc(100dvh - 94px);overflow-y:auto;
+          background:#fff;color:#223836;
+          border:1px solid #c5d6cf;border-radius:14px;
+          box-shadow:0 18px 42px rgba(0,0,0,0.32);
+          padding:14px;z-index:2147483642;
+          font-family:system-ui,'Segoe UI',Arial,sans-serif;
+        }
+        .els-picker-pop.els-in-fs .els-picker-stage{
+          margin:10px 0;padding:16px 10px;text-align:center;border-radius:12px;
+          background:linear-gradient(135deg,#187e78,#125c58);color:#fff;
+          font-size:22px;font-weight:800;min-height:64px;
+          display:flex;align-items:center;justify-content:center;letter-spacing:.02em;
+        }
+        .els-picker-pop.els-in-fs .els-picker-stage.spinning{background:linear-gradient(135deg,#d97706,#b45309)}
+        .els-picker-pop.els-in-fs textarea{
+          width:100%;min-height:84px;padding:8px;border:1px solid #c5d6cf;
+          border-radius:8px;font-size:13px;font-family:inherit;margin-top:6px;box-sizing:border-box;
+        }
+        .els-picker-pop.els-in-fs .els-v2-btn{
+          padding:7px 12px;border-radius:9px;border:1px solid #c5d6cf;
+          background:#fff;color:#223836;font-weight:700;font-size:13.5px;
+          cursor:pointer;display:inline-flex;align-items:center;gap:5px;
+        }
+        .els-picker-pop.els-in-fs .els-v2-btn.primary{background:#187e78;color:#fff;border-color:#187e78}
+        .els-toast-wrap{
+          position:fixed;left:16px;bottom:18px;z-index:2147483645;
+          display:flex;flex-direction:column;gap:8px;
+          max-width:min(360px,calc(100vw - 32px));pointer-events:none;
+        }
+        .els-toast{
+          pointer-events:auto;background:#1f3533;color:#fff;padding:11px 15px;border-radius:12px;
+          font:600 14.5px/1.4 system-ui,Arial,sans-serif;box-shadow:0 10px 28px rgba(17,34,32,.3);
+          border-left:4px solid #2cc7b8;opacity:0;transform:translateY(12px);
+          transition:opacity .22s ease,transform .22s ease;
+        }
+        .els-toast.show{opacity:1;transform:translateY(0)}
+        .els-toast.ok{border-left-color:#34d399;background:#143a2b}
+        .els-toast.warn{border-left-color:#fbbf24;background:#442c0c}
+        .els-toast.err{border-left-color:#f87171;background:#4a1818}
+        .els-board-overlay{position:fixed;inset:0;z-index:2147483644;background:#102924;color:#f7f7ef;display:flex;flex-direction:column;font-family:"Segoe UI",system-ui,Arial,sans-serif}
+        .els-board-overlay.light{background:#fffef8;color:#182826}
+        .els-board-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px;background:rgba(0,0,0,.28);border-bottom:1px solid rgba(255,255,255,.15);flex-wrap:wrap}
+        .els-board-overlay.light .els-board-head{background:#eaf3ef;border-bottom-color:#c6d9d1}
+        .els-board-head h2{margin:0;font-size:19px;color:inherit}
+        .els-board-ctrl{display:flex;gap:8px;flex-wrap:wrap}
+        .els-board-ctrl button{padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:inherit;font-weight:700;cursor:pointer;font-size:14px}
+        .els-board-overlay.light .els-board-ctrl button{border-color:#adc5bc;background:#fff}
+        .els-board-body{flex:1;overflow:auto;padding:24px clamp(18px,4vw,56px);font-size:var(--els-board-fs,24px);line-height:1.55}
+        .els-board-card{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px 22px;margin-bottom:18px}
+        .els-board-overlay.light .els-board-card{background:#fff;border-color:#cfdcd6;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+        .els-board-body table{width:100%;border-collapse:collapse;margin:10px 0}
+        .els-board-body th,.els-board-body td{border:1px solid rgba(255,255,255,.25);padding:10px 12px;text-align:left}
+        .els-board-overlay.light .els-board-body th,.els-board-overlay.light .els-board-body td{border-color:#c9d8d2}
+        @media print{.els-fs-dock,.els-timer-pop,.els-picker-pop,.els-toast-wrap,.els-board-overlay{display:none !important;}}
+      `;
+      (doc.head||doc.body).appendChild(st);
+    }
+
+    if(!doc.getElementById('els-fs-dock')){
+      const dock=doc.createElement('div');
+      dock.id='els-fs-dock';
+      dock.className='els-fs-dock no-print';
+
+      const bTimer=doc.createElement('button');
+      bTimer.id='els-fs-btn-timer';
+      bTimer.type='button';
+      bTimer.textContent=timerId?('⏱ '+fmtTime(timerSec)):'⏱ Hẹn giờ';
+      bTimer.classList.toggle('active',!!timerId);
+      bTimer.title='Mở đồng hồ đếm ngược ngay trong chế độ Full Screen';
+      bTimer.onclick=()=>toggleTimerPop(doc);
+
+      const bPicker=doc.createElement('button');
+      bPicker.id='els-fs-btn-picker';
+      bPicker.type='button';
+      bPicker.textContent='🎲 Gọi tên';
+      bPicker.title='Mở vòng quay gọi tên ngẫu nhiên ngay trong chế độ Full Screen';
+      bPicker.onclick=()=>togglePickerPop(doc);
+
+      const bBoard=doc.createElement('button');
+      bBoard.id='els-fs-btn-board';
+      bBoard.type='button';
+      bBoard.textContent='📋 Bảng ghi bài';
+      bBoard.title='Phóng to nội dung ghi bài ngay trong Full Screen (Phím B)';
+      bBoard.onclick=()=>toggleBoardView(doc);
+
+      const bDraw=doc.createElement('button');
+      bDraw.id='els-fs-btn-draw';
+      bDraw.type='button';
+      bDraw.textContent='🖍️ Bút vẽ';
+      bDraw.title='Bật bút gạch chân / khoanh tròn trực tiếp trên màn hình (Phím D)';
+      bDraw.onclick=()=>window.ELS_TOGGLE_DRAW?.(doc);
+
+      dock.append(bTimer,bPicker,bBoard,bDraw);
+      doc.body.appendChild(dock);
+    }
+
+    if(!doc.body.dataset.elsFsListeners){
+      doc.body.dataset.elsFsListeners='1';
+      doc.addEventListener('fullscreenchange',syncFullscreenState);
+      doc.addEventListener('keydown',ev=>{
+        const tag=(ev.target?.tagName||'').toLowerCase();
+        if(['input','textarea','select'].includes(tag)||ev.target?.isContentEditable)return;
+        if(ev.key==='Escape'){
+          if(boardOverlay){ev.preventDefault();closeBoardView();return;}
+          if(!isLessonFullscreen())closeOtherTeacherPops(null);
+        }
+        if(!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&ev.key.toLowerCase()==='b'){
+          ev.preventDefault();
+          toggleBoardView(doc);
+        }
+        if(!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&ev.key.toLowerCase()==='d'){
+          ev.preventDefault();
+          window.ELS_TOGGLE_DRAW?.(doc);
+        }
+      });
+    }
+    syncFullscreenState();
+  }
+
+  function syncFullscreenState(){
+    const idoc=getLessonDoc();
+    const active=isLessonFullscreen();
+    if(idoc&&idoc.body){
+      idoc.body.classList.toggle('els-is-fullscreen',active);
+    }
+    // Tự chuyển hộp Hẹn giờ / Gọi tên đang mở sang đúng khung hiển thị khi bật/tắt Full Screen
+    const targetDoc=active&&idoc?idoc:D;
+    if(timerPop&&timerPop.ownerDocument!==targetDoc){
+      closeTimerPop();
+      toggleTimerPop(targetDoc);
+    }
+    if(pickerPop&&pickerPop.ownerDocument!==targetDoc){
+      closePickerPop();
+      togglePickerPop(targetDoc);
+    }
+    if(boardOverlay&&boardOverlay.ownerDocument!==targetDoc){
+      closeBoardView();
+      toggleBoardView(targetDoc);
+    }
+    updateTimerUI();
+  }
+
+  D.addEventListener('fullscreenchange',syncFullscreenState);
+  registerLessonEnhancer(injectFsStylesAndDock);
+  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',polishLockButton);
+  else polishLockButton();
+})();
+
+
+
+/* ========== 18. BỘ ÂM THANH ĐÚNG/SAI (WEB AUDIO API - 0 KB MP3) + THANH TIẾN ĐỘ CHIA ĐỐT (V14) ========== */
+const SFX_KEY='els7-sfx-enabled-v1';
+let _sfxCtx=null;
+function getSfxCtx(){
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return null;
+    if(!_sfxCtx)_sfxCtx=new AC();
+    if(_sfxCtx.state==='suspended')_sfxCtx.resume().catch(()=>{});
+    return _sfxCtx;
+  }catch{return null;}
+}
+window.ELS_SFX_ENABLED=()=>{
+  try{return localStorage.getItem(SFX_KEY)!=='0';}catch{return true;}
+};
+window.ELS_SET_SFX=(on)=>{
+  try{localStorage.setItem(SFX_KEY,on?'1':'0');}catch{}
+  D.querySelectorAll('#els-btn-sfx,.els-sfx-pill,.els-vg-sfx-btn').forEach(b=>{
+    b.classList.toggle('muted',!on);
+    b.textContent=on?'🔊 Âm báo':'🔇 Tắt tiếng';
+    b.title=on?'Đang bật âm thanh Đúng/Sai (bấm để tắt)':'Đang tắt âm thanh Đúng/Sai (bấm để bật)';
+  });
+};
+window.ELS_PLAY_SFX=(kind='correct')=>{
+  if(!window.ELS_SFX_ENABLED())return;
+  const ctx=getSfxCtx();
+  if(!ctx)return;
+  try{
+    const now=ctx.currentTime;
+    const playTone=(freq,start,dur,vol,type='sine')=>{
+      const osc=ctx.createOscillator(),g=ctx.createGain();
+      osc.type=type;
+      osc.frequency.setValueAtTime(freq,start);
+      g.gain.setValueAtTime(0.0001,start);
+      g.gain.linearRampToValueAtTime(vol,start+0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001,start+dur);
+      osc.connect(g);g.connect(ctx.destination);
+      osc.start(start);osc.stop(start+dur+0.02);
+    };
+    if(kind==='correct'){
+      playTone(587.33,now,0.13,0.14,'triangle');      // D5
+      playTone(880.00,now+0.09,0.22,0.16,'triangle'); // A5
+    }else if(kind==='wrong'){
+      playTone(255,now,0.14,0.12,'sine');
+      playTone(205,now+0.09,0.20,0.12,'sine');
+    }else if(kind==='win'){
+      [523.25,659.25,783.99,1046.5].forEach((f,i)=>playTone(f,now+i*0.09,0.24,0.14,'triangle'));
+    }else if(kind==='tap'){
+      playTone(620,now,0.045,0.05,'sine');
+    }
+  }catch{}
+};
+
+(function initSfxAndQuizProgressUI(){
+  function ensureHeaderSfxBtn(){
+    const bar=D.querySelector('header.top .wrap > .row');
+    if(!bar||D.getElementById('els-sfx-hdr'))return;
+    const b=D.createElement('button');
+    b.type='button';
+    b.id='els-sfx-hdr';
+    b.className='els-sfx-pill';
+    b.onclick=()=>{
+      const next=!window.ELS_SFX_ENABLED();
+      window.ELS_SET_SFX(next);
+      if(next)window.ELS_PLAY_SFX('correct');
+      window.ELS_TOAST(next?'🔊 Đã bật âm thanh phản hồi Đúng / Sai!':'🔇 Đã tắt âm thanh phản hồi.','info',2000);
+    };
+    const netEl=bar.querySelector('#els-net-pill');
+    if(netEl)netEl.insertAdjacentElement('afterend',b);
+    else bar.insertBefore(b,bar.firstChild);
+    window.ELS_SET_SFX(window.ELS_SFX_ENABLED());
+  }
+
+  // Nâng cấp hộp Kiểm tra cuối tiết (#modal-body): thanh tiến độ chia đốt (1/5) + âm thanh Đúng/Sai
+  function enhanceQuizModal(){
+    const body=D.getElementById('modal-body');
+    if(!body)return;
+    const quizRoot=body.querySelector('.quiz-root');
+    if(!quizRoot)return;
+    const qs=[...quizRoot.querySelectorAll('.quiz-question')];
+    if(!qs.length)return;
+
+    let wrap=quizRoot.querySelector(':scope > .els-quiz-segs-wrap');
+    if(!wrap){
+      wrap=D.createElement('div');
+      wrap.className='els-quiz-segs-wrap';
+      wrap.innerHTML='<div class="els-quiz-segs"></div><span class="els-quiz-seg-badge">0/'+qs.length+'</span>';
+      quizRoot.insertBefore(wrap,quizRoot.firstChild);
+    }
+    const segsEl=wrap.querySelector('.els-quiz-segs');
+    const badge=wrap.querySelector('.els-quiz-seg-badge');
+    if(segsEl.children.length!==qs.length){
+      segsEl.innerHTML=qs.map(()=>'<span class="els-quiz-seg"></span>').join('');
+    }
+    let done=0,okCnt=0;
+    qs.forEach((card,i)=>{
+      const seg=segsEl.children[i];
+      if(!seg)return;
+      const exp=card.querySelector('.explain');
+      const isOk=exp&&!exp.hidden&&exp.classList.contains('explain-ok');
+      const isBad=exp&&!exp.hidden&&exp.classList.contains('explain-wrong');
+      seg.className='els-quiz-seg'+(isOk?' ok':isBad?' bad':'');
+      if(isOk||isBad)done++;
+      if(isOk)okCnt++;
+    });
+    badge.textContent=`${done}/${qs.length}`+(done===qs.length?` · ${okCnt} đúng`:'');
+  }
+
+  function hookQuizModalAudioAndProgress(){
+    const body=D.getElementById('modal-body');
+    if(!body||body.dataset.elsV14QuizHooked)return;
+    body.dataset.elsV14QuizHooked='1';
+    body.addEventListener('click',ev=>{
+      const btn=ev.target?.closest?.('.btn-choice');
+      if(!btn||btn.disabled)return;
+      setTimeout(()=>{
+        enhanceQuizModal();
+        if(btn.classList.contains('correct'))window.ELS_PLAY_SFX('correct');
+        else if(btn.classList.contains('wrong'))window.ELS_PLAY_SFX('wrong');
+      },15);
+    },true);
+    new MutationObserver(()=>enhanceQuizModal()).observe(body,{childList:true,subtree:true});
+  }
+
+  // Hook âm thanh Đúng/Sai vào toàn bộ bài tập tương tác trong 97 tiết (iframe)
+  function attachLessonSfx(doc){
+    if(!doc||!doc.body||doc.body.dataset.elsSfxHooked)return;
+    doc.body.dataset.elsSfxHooked='1';
+    let lastInteract=0,lastPlayed=0;
+    const markInteract=()=>{lastInteract=Date.now();};
+    doc.addEventListener('pointerdown',markInteract,true);
+    doc.addEventListener('click',markInteract,true);
+    doc.addEventListener('keydown',ev=>{
+      if(ev.key==='Enter'||ev.key===' ')markInteract();
+    },true);
+
+    const mo=new MutationObserver(muts=>{
+      const now=Date.now();
+      if(now-lastInteract>700||now-lastPlayed<200)return;
+      let sawCorrect=false,sawWrong=false;
+      for(const m of muts){
+        const el=m.target;
+        if(!el||el.nodeType!==1)continue;
+        if(el.closest?.('.els-fs-dock,.els-timer-pop,.els-picker-pop,.els-board-overlay'))continue;
+        if(m.type==='attributes'&&m.attributeName==='class'){
+          const cls=el.classList;
+          if(cls.contains('correct')||cls.contains('explain-ok'))sawCorrect=true;
+          else if(cls.contains('wrong')||cls.contains('explain-wrong'))sawWrong=true;
+        }else if(m.type==='childList'){
+          for(const n of m.addedNodes){
+            if(n.nodeType!==1)continue;
+            if(n.matches?.('.correct,.explain-ok')||n.querySelector?.('.correct,.explain-ok'))sawCorrect=true;
+            if(n.matches?.('.wrong,.explain-wrong')||n.querySelector?.('.wrong,.explain-wrong'))sawWrong=true;
+          }
+        }
+      }
+      if(sawWrong&&!sawCorrect){lastPlayed=now;window.ELS_PLAY_SFX('wrong');}
+      else if(sawCorrect){lastPlayed=now;window.ELS_PLAY_SFX('correct');}
+    });
+    mo.observe(doc.body,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  }
+
+  registerLessonEnhancer(attachLessonSfx);
+
+  const boot=()=>{
+    ensureHeaderSfxBtn();
+    hookQuizModalAudioAndProgress();
+  };
+  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',boot);
+  else boot();
+})();
+
+
+/* ========== 19. TỰ DỪNG AUDIO CHỒNG NHAU + NÚT NGHE CHẬM 🐢 (0.7X) + PHÔNG TIẾNG VIỆT CHUẨN (V14) ========== */
+(function initSlowSpeechAndAudioGuard(){
+  function speakEnglish(text,rate=0.92,btn=null){
+    const clean=String(text||'')
+      .replace(/[🔊🔈🔉🐢▸▾→]/g,' ')
+      .replace(/\s+/g,' ')
+      .trim();
+    if(!clean)return;
+    try{
+      // Dừng mọi thẻ <audio> đang chạy ở cả trang cha lẫn iframe
+      D.querySelectorAll('audio').forEach(a=>{try{a.pause();}catch{}});
+      const idoc=getLessonDoc();
+      idoc?.querySelectorAll('audio').forEach(a=>{try{a.pause();}catch{}});
+      if(!('speechSynthesis' in window))return;
+      window.speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(clean);
+      const voices=window.speechSynthesis.getVoices()||[];
+      const en=voices.filter(v=>/^en[-_]/i.test(v.lang));
+      const best=en.find(v=>/^en[-_]gb/i.test(v.lang))||en.find(v=>/en[-_](gb|us)/i.test(v.lang)&&/natural|neural|google|samantha|daniel|karen|aria/i.test(v.name))
+        ||en.find(v=>/en[-_](gb|us)/i.test(v.lang))
+        ||en[0];
+      if(best)u.voice=best;
+      u.lang=best?.lang||'en-GB';
+      u.rate=rate;
+      if(btn){
+        btn.classList.add('speaking');
+        u.onend=u.onerror=()=>btn.classList.remove('speaking');
+      }
+      window.speechSynthesis.speak(u);
+    }catch{}
+  }
+  window.ELS_SPEAK_EN=speakEnglish;
+
+  // Guard 1: Dừng audio khác ở trang cha
+  D.addEventListener('play',ev=>{
+    const el=ev.target;
+    if(!el||el.tagName!=='AUDIO')return;
+    D.querySelectorAll('audio').forEach(a=>{if(a!==el)try{a.pause();}catch{}});
+    getLessonDoc()?.querySelectorAll('audio').forEach(a=>{try{a.pause();}catch{}});
+    try{window.speechSynthesis?.cancel();}catch{}
+  },true);
+
+  function enhanceLessonAudioAndSlowBtn(doc){
+    if(!doc||!doc.body)return;
+
+    // 1. Phông tiêu đề tiếng Việt chuẩn (không hở dấu Georgia) + CSS nút 🐢 Chậm
+    if(!doc.getElementById('els-v14-lesson-polish')){
+      const st=doc.createElement('style');
+      st.id='els-v14-lesson-polish';
+      st.textContent=`
+        html[data-els-layout="unit3"] .top .brand,
+        html[data-els-layout="unit3"] #screen .classroom-title h1,
+        #screen .classroom-title h1 {
+          font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif !important;
+          font-weight: 800 !important;
+          letter-spacing: -0.015em !important;
+        }
+        .els-slow-spk{
+          display:inline-flex;align-items:center;justify-content:center;
+          gap:2px;margin-left:5px;padding:2px 7px;
+          border-radius:999px;border:1px solid #eab354;
+          background:#fff9eb;color:#9a5108;
+          font-size:12px !important;font-weight:750 !important;line-height:1.25 !important;
+          cursor:pointer;vertical-align:middle;
+          transition:background .15s,color .15s,transform .1s;
+        }
+        .els-slow-spk:hover{background:#f59e0b;color:#fff;border-color:#d97706}
+        .els-slow-spk.speaking{background:#d97706;color:#fff;border-color:#b45309}
+        @media print{.els-slow-spk{display:none !important;}}
+      `;
+      (doc.head||doc.body).appendChild(st);
+    }
+
+    // 2. Tự động dừng audio khác khi 1 audio bắt đầu phát trong iframe
+    if(!doc.body.dataset.elsAudioGuard){
+      doc.body.dataset.elsAudioGuard='1';
+      doc.addEventListener('play',ev=>{
+        const el=ev.target;
+        if(!el||el.tagName!=='AUDIO')return;
+        doc.querySelectorAll('audio').forEach(a=>{if(a!==el)try{a.pause();}catch{}});
+        try{doc.defaultView?.speechSynthesis?.cancel();}catch{}
+        try{window.speechSynthesis?.cancel();}catch{}
+      },true);
+    }
+
+    // 3. Gắn nút 🐢 (0.7x) cạnh từ vựng & câu mẫu trong bước Explore
+    function addSlowButtons(){
+      const targets=doc.querySelectorAll('.vocab-top > .word, .u4-vocab-top > .u4-word, .useful-examples .word, .u4-useful-examples .u4-word, .u5-useful-examples .word, .vocab-row .vocab-listen');
+      targets.forEach(el=>{
+        if(el.dataset.elsSlowAdded)return;
+        if(el.nextElementSibling?.classList.contains('els-slow-spk'))return;
+        let text='';
+        if(el.classList.contains('vocab-listen')){
+          text=el.querySelector('strong')?.textContent||'';
+        }else{
+          text=el.textContent||'';
+        }
+        text=text.replace(/[🔊🔈🔉🐢▸▾→]/g,' ').replace(/\s+/g,' ').trim();
+        if(!text||!/[A-Za-z]{2,}/.test(text)||text.length>140)return;
+        el.dataset.elsSlowAdded='1';
+        const btn=doc.createElement('button');
+        btn.type='button';
+        btn.className='els-slow-spk no-print';
+        btn.textContent='🐢';
+        btn.title='Nghe đọc chậm (0.7x): '+text;
+        btn.setAttribute('aria-label','Nghe chậm '+text);
+        btn.addEventListener('click',ev=>{
+          ev.preventDefault();
+          ev.stopPropagation();
+          speakEnglish(text,0.68,btn);
+        });
+        el.insertAdjacentElement('afterend',btn);
+      });
+    }
+
+    addSlowButtons();
+    if(!doc.body.dataset.elsSlowObs){
+      doc.body.dataset.elsSlowObs='1';
+      let raf=false;
+      const mo=new MutationObserver(()=>{
+        if(raf)return;
+        raf=true;
+        requestAnimationFrame(()=>{raf=false;addSlowButtons();});
+      });
+      mo.observe(doc.body,{childList:true,subtree:true});
+    }
+  }
+
+  registerLessonEnhancer(enhanceLessonAudioAndSlowBtn);
+})();
+
+
+/* ========== 20. PHỤ ĐỀ TIẾNG VIỆT THẺ UNIT + KHUNG CHÀO & THANH HỒ SƠ HỌC SINH (V14) ========== */
+const UNIT_VI_SUBTITLES={
+  1:'Sở thích',
+  2:'Sống khỏe mạnh',
+  3:'Hoạt động cộng đồng',
+  4:'Âm nhạc và Nghệ thuật',
+  5:'Đồ ăn và Thức uống',
+  6:'Chuyến thăm ngôi trường',
+  7:'Giao thông',
+  8:'Phim ảnh',
+  9:'Lễ hội trên thế giới',
+  10:'Các nguồn năng lượng',
+  11:'Di chuyển trong tương lai',
+  12:'Các nước nói tiếng Anh',
+  13:'Ôn tập giữa HKI · Units 1–3',
+  14:'Ôn tập cuối HKI · Units 4–6',
+  15:'Ôn tập giữa HKII · Units 7–9',
+  16:'Ôn tập cuối HKII · Units 10–12'
+};
+
+function openStudentProfileModal(isFirstWelcome=false){
+  const br=window.ELS_BRIDGE;
+  if(!br||br.ROLE!=='student')return;
+  const S=br.getState();
+  if(D.querySelector('dialog.els-welcome-dlg'))return;
+  const dlg=D.createElement('dialog');
+  dlg.className='els-welcome-dlg';
+  dlg.innerHTML=`<div class="els-welcome-head">
+      <h3>${isFirstWelcome?'👋 Chào mừng em đến với English Learning Studio 7!':'✏️ Cập nhật thông tin học sinh'}</h3>
+      <p>Nhập Họ tên và Lớp một lần để hệ thống lưu tiến độ cả năm và nộp bài chính xác cho giáo viên.</p>
+    </div>
+    <div class="els-welcome-body">
+      <div style="display:grid;gap:12px">
+        <label style="font-size:14px;font-weight:700">Họ và tên của em:
+          <input id="els-wl-name" type="text" placeholder="Ví dụ: Nguyễn Minh Anh" value="${escHtml(S.name)}" style="display:block;width:100%;margin-top:5px;padding:10px 12px;border:1.5px solid #bdd3cb;border-radius:10px;font-size:15px">
+        </label>
+        <label style="font-size:14px;font-weight:700">Lớp:
+          <input id="els-wl-cls" type="text" placeholder="Ví dụ: 7A1" value="${escHtml(S.className)}" style="display:block;width:100%;margin-top:5px;padding:10px 12px;border:1.5px solid #bdd3cb;border-radius:10px;font-size:15px">
+        </label>
+      </div>
+      <div id="els-wl-err" style="font-size:13px;color:#b91c1c;margin-top:8px;min-height:18px"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px">
+        <button id="els-wl-skip" type="button" style="border:none;background:none;color:#5a6965;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline">${isFirstWelcome?'Để sau':'Đóng'}</button>
+        <button id="els-wl-go" type="button" class="els-v2-btn primary" style="padding:10px 18px;font-size:15px">${isFirstWelcome?'Bắt đầu học →':'💾 Lưu thông tin'}</button>
+      </div>
+    </div>`;
+  D.body.appendChild(dlg);
+  const nIn=dlg.querySelector('#els-wl-name');
+  const cIn=dlg.querySelector('#els-wl-cls');
+  const err=dlg.querySelector('#els-wl-err');
+  const closeDlg=()=>{dlg.close();dlg.remove();};
+  dlg.querySelector('#els-wl-skip').onclick=()=>{
+    try{sessionStorage.setItem('els7-welcome-skipped','1');}catch{}
+    closeDlg();
+  };
+  const saveAndGo=()=>{
+    const nv=nIn.value.trim(),cv=cIn.value.trim();
+    if(!nv||!cv){
+      err.textContent='Em hãy điền đầy đủ cả Họ tên và Lớp nhé!';
+      (nv?cIn:nIn).focus();
+      return;
+    }
+    S.name=nv;S.className=cv;
+    br.save?.();
+    closeDlg();
+    window.ELS_TOAST(`Chào ${nv} (Lớp ${cv})! Chúc em học thật tốt! 🌟`,'ok',3000);
+    window.ELS_ENHANCE_HOME_V2_REFRESH?.();
+  };
+  dlg.querySelector('#els-wl-go').onclick=saveAndGo;
+  nIn.addEventListener('keydown',ev=>{if(ev.key==='Enter')cIn.focus();});
+  cIn.addEventListener('keydown',ev=>{if(ev.key==='Enter')saveAndGo();});
+  dlg.showModal();
+  nIn.focus();
+}
+
+/* ========== 21. KHU TRÒ CHƠI & LUYỆN TỪ VỰNG THEO TỪNG LESSON (97 TIẾT · 4 MINI-GAME) (V14.5) ========== */
+const ELS_VOCAB_LESSONS={"u1l1":[["hobby","n.","sở thích","/ˈhɒbi/","hobbies (n. plural): các sở thích"],["dollhouse","n.","nhà búp bê","/ˈdɒlhaʊs/"],["cardboard","n.","bìa cứng","/ˈkɑːdbɔːd/"],["glue","n. / v.","keo dán; dán","/ɡluː/"],["creative","adj.","sáng tạo","/kriˈeɪtɪv/","create (v.): tạo ra · creation (n.): sự sáng tạo; sản phẩm · creativity (n.): óc sáng tạo"],["unusual","adj.","khác thường","/ʌnˈjuːʒuəl/","usual (adj.): thông thường · usually (adv.): thường xuyên"],["horse riding","n. phr.","cưỡi ngựa","/ˈhɔːs raɪdɪŋ/","ride (v.): cưỡi; đi xe · rider (n.): người cưỡi ngựa; người đi xe"],["collect","v.","sưu tầm","/kəˈlekt/","collection (n.): bộ sưu tập · collector (n.): người sưu tầm"]],"u1l2":[["go jogging","v. phr.","đi chạy bộ","/ɡəʊ ˈdʒɒɡɪŋ/","jog (v.): chạy bộ"],["do judo","v. phr.","tập võ judo","/duː ˈdʒuːdəʊ/"],["do yoga","v. phr.","tập yoga","/duː ˈjəʊɡə/"],["collect coins","v. phr.","sưu tầm tiền xu","/kəˈlekt kɔɪnz/","collection (n.): bộ sưu tập · collector (n.): người sưu tầm"],["make models","v. phr.","làm mô hình","/meɪk ˈmɒdlz/"],["gardening","n.","việc làm vườn","/ˈɡɑːdnɪŋ/","garden (n. / v.): vườn; làm vườn · gardener (n.): người làm vườn"],["enjoy","v.","thích, tận hưởng","/ɪnˈdʒɔɪ/","enjoyable (adj.): thú vị · enjoyment (n.): sự thích thú"]],"u1l3":[["regular","adj.","đều đặn, thường xuyên","/ˈreɡjələ(r)/","regularly (adv.): một cách đều đặn"],["timetable","n.","thời gian biểu","/ˈtaɪmteɪbl/"],["general truth","n. phr.","sự thật hiển nhiên","/ˈdʒenrəl truːθ/"],["lesson","n.","bài học; tiết học","/ˈlesn/"],["flight","n.","chuyến bay","/flaɪt/","fly (v.): bay"]],"u1l4":[["interested","adj.","quan tâm, thích thú","/ˈɪntrəstɪd/","interest (n. / v.): sự quan tâm; làm quan tâm · interesting (adj.): thú vị"],["free time","n. phr.","thời gian rảnh","/ˌfriː ˈtaɪm/"],["especially","adv.","đặc biệt là","/ɪˈspeʃəli/"],["painting","n.","việc vẽ tranh; bức tranh","/ˈpeɪntɪŋ/","paint (v. / n.): vẽ; sơn · painter (n.): họa sĩ"],["dislike","v. / n.","không thích; sự không thích","/dɪsˈlaɪk/"]],"u1l5":[["outdoor","adj.","ngoài trời","/ˈaʊtdɔː(r)/","outdoors (adv.): ở ngoài trời"],["patient","adj.","kiên nhẫn","/ˈpeɪʃnt/","patience (n.): sự kiên nhẫn · patiently (adv.): một cách kiên nhẫn"],["responsibility","n.","trách nhiệm","/rɪˌspɒnsəˈbɪləti/","responsible (adj.): có trách nhiệm"],["maturity","n.","sự trưởng thành","/məˈtʃʊərəti/","mature (adj. / v.): trưởng thành"],["valuable","adj.","có giá trị","/ˈvæljuəbl/","value (n. / v.): giá trị; coi trọng"],["benefit","n. / v.","lợi ích; mang lại lợi ích","/ˈbenɪfɪt/","beneficial (adj.): có ích"],["reduce stress","v. phr.","giảm căng thẳng","/rɪˈdjuːs stres/"]],"u1l6":[["decorate","v.","trang trí","/ˈdekəreɪt/","decoration (n.): sự trang trí; đồ trang trí"],["furniture","n.","đồ nội thất","/ˈfɜːnɪtʃə(r)/"],["cloth","n.","vải","/klɒθ/"],["cousin","n.","anh/chị/em họ","/ˈkʌzn/"],["creative","adj.","sáng tạo","/kriˈeɪtɪv/","create (v.): tạo ra · creativity (n.): óc sáng tạo"],["patient","adj.","kiên nhẫn","/ˈpeɪʃnt/","patience (n.): sự kiên nhẫn"]],"u1l7":[["collect","v.","sưu tầm","/kəˈlekt/","collection (n.): bộ sưu tập · collector (n.): người sưu tầm"],["popular","adj.","phổ biến","/ˈpɒpjələ(r)/","popularity (n.): sự phổ biến"],["persuade","v.","thuyết phục","/pəˈsweɪd/"],["creativity","n.","óc sáng tạo","/ˌkriːeɪˈtɪvəti/","create (v.): tạo ra · creative (adj.): sáng tạo"],["take up","phr. v.","bắt đầu một sở thích","/teɪk ʌp/"]],"u2l1":[["healthy","adj.","khỏe mạnh; có lợi cho sức khỏe","/ˈhelθi/","health (n.): sức khỏe · unhealthy (adj.): không lành mạnh · healthily (adv.): một cách lành mạnh"],["outdoor activity","n. phr.","hoạt động ngoài trời","/ˈaʊtdɔː(r) ækˈtɪvəti/","active (adj.): năng động · activity (n.): hoạt động"],["sunburn","n.","cháy nắng","/ˈsʌnbɜːn/","sunburnt (adj.): bị cháy nắng"],["suncream","n.","kem chống nắng","/ˈsʌnkriːm/"],["boating","n.","hoạt động chèo thuyền","/ˈbəʊtɪŋ/"],["cycling","n.","hoạt động đạp xe","/ˈsaɪklɪŋ/","cycle (v.): đạp xe · cyclist (n.): người đi xe đạp"],["lunch box","n. phr.","hộp đựng bữa trưa","/ˈlʌntʃ bɒks/"],["fresh air","n. phr.","không khí trong lành","/freʃ eə(r)/"]],"u2l2":[["dim light","n. phr.","ánh sáng yếu","/dɪm laɪt/"],["lip balm","n. phr.","son dưỡng môi","/ˈlɪp bɑːm/"],["chapped lips","n. phr.","môi nứt nẻ","/tʃæpt lɪps/"],["coloured vegetables","n. phr.","rau củ nhiều màu sắc","/ˈkʌləd ˈvedʒtəblz/"],["red spots","n. phr.","các nốt đỏ","/red spɒts/"],["skin condition","n. phr.","tình trạng da","/skɪn kənˈdɪʃn/"],["fit","adj.","khỏe mạnh, cân đối","/fɪt/","fitness (n.): thể lực"],["affect","v.","ảnh hưởng đến","/əˈfekt/"],["avoid","v.","tránh","/əˈvɔɪd/"]],"u2l3":[["simple sentence","n. phr.","câu đơn","/ˈsɪmpl ˈsentəns/"],["subject","n.","chủ ngữ","/ˈsʌbdʒɪkt/"],["verb","n.","động từ","/vɜːb/"],["object","n.","tân ngữ","/ˈɒbdʒɪkt/"],["adverb","n.","trạng từ","/ˈædvɜːb/"],["tofu","n.","đậu phụ","/ˈtəʊfuː/"],["vitamin","n.","vitamin","/ˈvɪtəmɪn/"]],"u2l4":[["health tip","n. phr.","lời khuyên về sức khỏe","/helθ tɪp/"],["tired","adj.","mệt mỏi","/ˈtaɪəd/","tire (v.): làm mệt · tiring (adj.): gây mệt mỏi"],["eyedrops","n. plural","thuốc nhỏ mắt","/ˈaɪdrɒps/"],["protein","n.","chất đạm","/ˈprəʊtiːn/"],["fat","n.","chất béo","/fæt/"],["diet","n.","chế độ ăn uống","/ˈdaɪət/"]],"u2l5":[["acne","n.","mụn trứng cá","/ˈækni/"],["pimple","n.","mụn","/ˈpɪmpl/"],["disease","n.","bệnh","/dɪˈziːz/"],["serious","adj.","nghiêm trọng","/ˈsɪəriəs/","seriously (adv.): một cách nghiêm trọng"],["put on weight","v. phr.","tăng cân","/pʊt ɒn weɪt/"],["sleepy","adj.","buồn ngủ","/ˈsliːpi/","sleep (v. / n.): ngủ; giấc ngủ"],["flu","n.","bệnh cúm","/fluː/"],["dry","adj.","khô","/draɪ/","dryness (n.): sự khô"]],"u2l6":[["habit","n.","thói quen","/ˈhæbɪt/"],["provide","v.","cung cấp","/prəˈvaɪd/"],["tidy","adj.","ngăn nắp","/ˈtaɪdi/","untidy (adj.): bừa bộn"],["clean","adj. / v.","sạch; lau dọn","/kliːn/","cleanliness (n.): sự sạch sẽ"],["virus","n.","vi-rút","/ˈvaɪrəs/","viruses (n. plural): các vi-rút"],["surroundings","n. plural","môi trường xung quanh","/səˈraʊndɪŋz/"],["exercise","v. / n.","tập thể dục; bài tập","/ˈeksəsaɪz/"]],"u2l7":[["active","adj.","năng động","/ˈæktɪv/","activity (n.): hoạt động · actively (adv.): một cách tích cực"],["healthy","adj.","khỏe mạnh","/ˈhelθi/","health (n.): sức khỏe · unhealthy (adj.): không lành mạnh"],["fit","adj.","khỏe mạnh, cân đối","/fɪt/","fitness (n.): thể lực"],["dirty","adj.","bẩn","/ˈdɜːti/","dirt (n.): bụi bẩn"],["tidy","adj.","ngăn nắp","/ˈtaɪdi/","untidy (adj.): bừa bộn"],["campaign","n.","chiến dịch","/kæmˈpeɪn/"]],"u3l1":[["community service","n. phr.","hoạt động phục vụ cộng đồng","/kəˈmjuːnəti ˈsɜːvɪs/"],["donate","v.","quyên góp, tặng","/dəʊˈneɪt/","donation (n.): sự quyên góp; đồ quyên góp · donor (n.): người quyên góp"],["volunteer","v. / n.","tình nguyện; tình nguyện viên","/ˌvɒlənˈtɪə(r)/","voluntary (adj.): tự nguyện"],["homeless","adj.","vô gia cư","/ˈhəʊmləs/","home (n.): nhà, mái ấm · homelessness (n.): tình trạng vô gia cư"],["nursing home","n. phr.","viện dưỡng lão","/ˈnɜːsɪŋ həʊm/"],["pick up litter","v. phr.","nhặt rác","/pɪk ʌp ˈlɪtə(r)/"],["plant","v. / n.","trồng; cây","/plɑːnt/"],["teach","v.","dạy","/tiːtʃ/","teacher (n.): giáo viên · taught (past / past participle): đã dạy"]],"u3l2":[["exchange","v. / n.","trao đổi; sự trao đổi","/ɪksˈtʃeɪndʒ/"],["tutor","v. / n.","dạy kèm; gia sư","/ˈtjuːtə(r)/"],["recycle","v.","tái chế","/ˌriːˈsaɪkl/","recycling (n.): việc tái chế · recyclable (adj.): có thể tái chế"],["water","v. / n.","tưới nước; nước","/ˈwɔːtə(r)/"],["the elderly","n. phr.","người cao tuổi","/ði ˈeldəli/","elderly (adj.): cao tuổi"],["provide","v.","cung cấp","/prəˈvaɪd/"]],"u3l3":[["join","v.","tham gia","/dʒɔɪn/"],["send","v.","gửi","/send/","sent (past / past participle): đã gửi"],["help","v. / n.","giúp đỡ; sự giúp đỡ","/help/","helpful (adj.): hay giúp đỡ; hữu ích · helpless (adj.): bất lực"],["rural area","n. phr.","vùng nông thôn","/ˈrʊərəl ˈeəriə/"],["flooded area","n. phr.","vùng bị ngập lụt","/ˈflʌdɪd ˈeəriə/","flood (v. / n.): làm ngập; lũ lụt"]],"u3l4":[["compliment","n. / v.","lời khen; khen ngợi","/ˈkɒmplɪmənt/"],["lonely","adj.","cô đơn","/ˈləʊnli/","loneliness (n.): sự cô đơn"],["benefit","n. / v.","lợi ích; mang lại lợi ích","/ˈbenɪfɪt/","beneficial (adj.): có ích"],["protect","v.","bảo vệ","/prəˈtekt/","protection (n.): sự bảo vệ"],["environment","n.","môi trường","/ɪnˈvaɪrənmənt/","environmental (adj.): thuộc môi trường"],["street children","n. phr.","trẻ em đường phố","/striːt ˈtʃɪldrən/"],["clean-up activity","n. phr.","hoạt động dọn vệ sinh","/ˈkliːn ʌp ækˈtɪvəti/"]],"u3l5":[["develop","v.","phát triển","/dɪˈveləp/","development (n.): sự phát triển"],["monthly","adv. / adj.","hằng tháng","/ˈmʌnθli/","month (n.): tháng"],["proud","adj.","tự hào","/praʊd/","pride (n.): niềm tự hào"],["useful","adj.","hữu ích","/ˈjuːsfl/","use (v. / n.): sử dụng; sự sử dụng · useless (adj.): vô ích"],["raise money","v. phr.","gây quỹ","/reɪz ˈmʌni/"],["exchange","v. / n.","trao đổi; sự trao đổi","/ɪksˈtʃeɪndʒ/"]],"u3l6":[["skill","n.","kỹ năng","/skɪl/","skilful (adj.): khéo léo · skilfully (adv.): một cách khéo léo"],["enjoyable","adj.","thú vị","/ɪnˈdʒɔɪəbl/","enjoy (v.): thích, tận hưởng · enjoyment (n.): sự thích thú"],["collect","v.","thu gom, sưu tầm","/kəˈlekt/","collection (n.): bộ sưu tập; sự thu gom · collector (n.): người sưu tầm"],["nearby","adj. / adv.","gần đó","/ˌnɪəˈbaɪ/"],["rubbish","n.","rác","/ˈrʌbɪʃ/"]],"u3l7":[["donate","v.","quyên góp","/dəʊˈneɪt/","donation (n.): sự quyên góp · donor (n.): người quyên góp"],["volunteer","v. / n.","tình nguyện; tình nguyện viên","/ˌvɒlənˈtɪə(r)/","voluntary (adj.): tự nguyện"],["environment","n.","môi trường","/ɪnˈvaɪrənmənt/","environmental (adj.): thuộc môi trường"],["solution","n.","giải pháp","/səˈluːʃn/","solve (v.): giải quyết"],["neighbourhood","n.","khu phố","/ˈneɪbəhʊd/","neighbour (n.): hàng xóm"]],"u13l1":[["community","n","cộng đồng","/kəˈmjuːnəti/"],["volunteer","v / n","tình nguyện; tình nguyện viên","/ˌvɒlənˈtɪə(r)/","voluntary (adj): tự nguyện"],["donate","v","quyên góp","/dəʊˈneɪt/","donation (n): sự quyên góp"],["hobby","n","sở thích","/ˈhɒbi/"],["chapped lips","n. phr.","môi nứt nẻ","/tʃæpt lɪps/"],["mountainous","adj","thuộc miền núi","/ˈmaʊntənəs/","mountain (n): núi"],["coloured vegetables","n. phr.","rau củ có màu sắc","/ˈkʌləd ˈvedʒtəblz/"]],"u13l2":[["happiness","n","hạnh phúc","/ˈhæpinəs/","happy (adj): hạnh phúc · happily (adv): một cách vui vẻ"],["express","v","bày tỏ","/ɪkˈspres/","expression (n): sự biểu lộ"],["laughter","n","tiếng cười","/ˈlɑːftə(r)/","laugh (v): cười"],["adventure","n","cuộc phiêu lưu","/ədˈventʃə(r)/"],["experience","n","kinh nghiệm; trải nghiệm","/ɪkˈspɪəriəns/"]],"u4l1":[["classical","adj.","cổ điển","/ˈklæsɪkl/"],["classic","n. / adj.","tác phẩm kinh điển / kinh điển","/ˈklæsɪk/"],["spare time","n. phr.","thời gian rảnh","/speə(r) taɪm/"],["musical instrument","n. phr.","nhạc cụ","/ˈmjuːzɪkl ˈɪnstrəmənt/"],["landscape","n.","phong cảnh / tranh phong cảnh","/ˈlændskeɪp/"],["art gallery","n. phr.","phòng trưng bày nghệ thuật","/ɑːt ˈɡæləri/"],["water puppet show","n. phr.","buổi biểu diễn múa rối nước","/ˈwɔːtə(r) ˈpʌpɪt ʃəʊ/"],["puppet","n.","con rối","/ˈpʌpɪt/"],["puppetry","n.","nghệ thuật múa rối","/ˈpʌpɪtri/"],["paintbrush","n.","cọ vẽ","/ˈpeɪntbrʌʃ/"],["camera","n.","máy ảnh","/ˈkæmrə/"],["painting","n.","tranh vẽ","/ˈpeɪntɪŋ/"],["photo","n.","ảnh","/ˈfəʊtəʊ/"],["paint","v.","vẽ, sơn","/peɪnt/"],["painter","n.","họa sĩ","/ˈpeɪntə(r)/"]],"u4l2":[["concert hall","n. phr.","phòng hòa nhạc","/ˈkɒnsət hɔːl/"],["art gallery","n. phr.","phòng trưng bày","/ɑːt ˈɡæləri/"],["puppet theatre","n. phr.","nhà hát múa rối","/ˈpʌpɪt ˈθɪətə(r)/"],["musician","n.","nhạc công","/mjuˈzɪʃn/"],["painter","n.","họa sĩ","/ˈpeɪntə(r)/"],["actress","n.","nữ diễn viên","/ˈæktrəs/"],["actor","n.","nam diễn viên","/ˈæktə(r)/"],["act","v.","đóng vai","/ækt/"],["artist","n.","nghệ sĩ","/ˈɑːtɪst/"],["art","n.","nghệ thuật","/ɑːt/"],["artistic","adj.","có năng khiếu nghệ thuật","/ɑːˈtɪstɪk/"],["composer","n.","nhà soạn nhạc","/kəmˈpəʊzə(r)/"],["compose","v.","soạn nhạc","/kəmˈpəʊz/"],["composition","n.","tác phẩm âm nhạc","/ˌkɒmpəˈzɪʃn/"],["portrait","n.","tranh chân dung","/ˈpɔːtreɪt/"],["photography","n.","nghệ thuật nhiếp ảnh","/fəˈtɒɡrəfi/"],["photo","n.","bức ảnh","/ˈfəʊtəʊ/"],["photographer","n.","nhiếp ảnh gia","/fəˈtɒɡrəfə(r)/"],["perform","v.","biểu diễn","/pəˈfɔːm/"],["performance","n.","buổi biểu diễn","/pəˈfɔːməns/"],["performer","n.","người biểu diễn","/pəˈfɔːmə(r)/"],["museum","n.","bảo tàng","/mjuˈziːəm/"],["orchestra","n.","dàn nhạc","/ˈɔːkɪstrə/"],["drawing","n.","bức vẽ","/ˈdrɔːɪŋ/"]],"u4l3":[["comparison","n.","sự so sánh","/kəmˈpærɪsn/"],["compare","v.","so sánh","/kəmˈpeə(r)/"],["comparative","adj.","mang tính so sánh","/kəmˈpærətɪv/"],["similarity","n.","sự tương đồng","/ˌsɪməˈlærəti/"],["similar","adj.","tương tự","/ˈsɪmələ(r)/"],["difference","n.","sự khác biệt","/ˈdɪfrəns/"],["different","adj.","khác biệt","/ˈdɪfrənt/"],["museum","n.","bảo tàng","/mjuˈziːəm/"],["modern","adj.","hiện đại","/ˈmɒdn/"],["friendly","adj.","thân thiện","/ˈfrendli/"],["expensive","adj.","đắt","/ɪkˈspensɪv/"]],"u4l4":[["preference","n.","sự yêu thích hơn","/ˈprefrəns/"],["prefer","v.","thích hơn","/prɪˈfɜː(r)/"],["compulsory","adj.","bắt buộc","/kəmˈpʌlsəri/"],["optional","adj.","tự chọn","/ˈɒpʃənl/"],["choir","n.","dàn hợp xướng","/ˈkwaɪə(r)/"],["drama","n.","kịch / nghệ thuật sân khấu","/ˈdrɑːmə/"],["dramatic","adj.","thuộc kịch / đầy kịch tính","/drəˈmætɪk/"],["compulsory subject","n. phr.","môn học bắt buộc","/kəmˈpʌlsəri ˈsʌbdʒɪkt/"],["art club","n. phr.","câu lạc bộ mỹ thuật","/ɑːt klʌb/"]],"u4l5":[["puppetry","n.","nghệ thuật múa rối","/ˈpʌpɪtri/"],["puppet","n.","con rối","/ˈpʌpɪt/"],["puppeteer","n.","nghệ sĩ múa rối","/ˌpʌpɪˈtɪə(r)/"],["string","n.","sợi dây","/strɪŋ/"],["stringed","adj.","có dây","/strɪŋd/"],["control","v.","điều khiển","/kənˈtrəʊl/"],["controller","n.","người / bộ điều khiển","/kənˈtrəʊlə(r)/"],["controlled","adj.","được kiểm soát","/kənˈtrəʊld/"],["traditional","adj.","truyền thống","/trəˈdɪʃənl/"],["festival","n.","lễ hội","/ˈfestɪvl/"],["perform","v.","biểu diễn","/pəˈfɔːm/"],["performance","n.","buổi biểu diễn","/pəˈfɔːməns/"],["fantastic","adj.","tuyệt vời","/fænˈtæstɪk/"],["schoolyard","n.","sân trường","/ˈskuːljɑːd/"],["tradition","n.","truyền thống","/trəˈdɪʃn/"],["duration","n.","thời lượng","/djuˈreɪʃn/"]],"u4l6":[["pavement","n.","vỉa hè","/ˈpeɪvmənt/"],["pave","v.","lát đường","/peɪv/"],["occur","v.","xảy ra / diễn ra","/əˈkɜː(r)/"],["occurrence","n.","sự việc xảy ra","/əˈkʌrəns/"],["support","n. / v.","sự ủng hộ / ủng hộ","/səˈpɔːt/"],["supportive","adj.","hay giúp đỡ / ủng hộ","/səˈpɔːtɪv/"],["supporter","n.","người ủng hộ","/səˈpɔːtə(r)/"],["huge","adj.","khổng lồ","/hjuːdʒ/"],["hugely","adv.","vô cùng","/ˈhjuːdʒli/"],["street painting","n. phr.","vẽ tranh đường phố","/striːt ˈpeɪntɪŋ/"],["invitation","n.","lời mời","/ˌɪnvɪˈteɪʃn/"],["invite","v.","mời","/ɪnˈvaɪt/"]],"u4l7":[["exhibition","n.","cuộc triển lãm","/ˌeksɪˈbɪʃn/"],["exhibit","v. / n.","trưng bày / hiện vật","/ɪɡˈzɪbɪt/"],["art collection","n. phr.","bộ sưu tập nghệ thuật","/ɑːt kəˈlekʃn/"],["works of art","n. phr.","các tác phẩm nghệ thuật","/wɜːks əv ɑːt/"],["visitor","n.","khách tham quan","/ˈvɪzɪtə(r)/"],["visit","v.","tham quan","/ˈvɪzɪt/"],["perform","v.","biểu diễn","/pəˈfɔːm/"],["performance","n.","buổi biểu diễn","/pəˈfɔːməns/"]],"u4l8":[["perform","v.","biểu diễn","/pəˈfɔːm/"],["art","n.","nghệ thuật","/ɑːt/"],["prefer","v.","thích hơn","/prɪˈfɜː(r)/"],["tradition","n.","truyền thống","/trəˈdɪʃn/"],["invite","v.","mời","/ɪnˈvaɪt/"],["differ","v.","khác nhau","/ˈdɪfə(r)/"]],"u5l1":[["roast","v.","quay, nướng","/rəʊst/","roast chicken (n. phr.): gà quay"],["fry","v.","rán, chiên","/fraɪ/","fried (adj.): được rán · fried tofu (n. phr.): đậu phụ rán"],["shrimp","n.","tôm","/ʃrɪmp/",""],["lemonade","n.","nước chanh","/ˌleməˈneɪd/",""],["mineral water","n. phr.","nước khoáng","/ˈmɪnərəl ˌwɔːtə/",""],["spring rolls","n. phr.","nem rán, chả giò","/ˌsprɪŋ ˈrəʊlz/",""]],"u5l2":[["teaspoon","n.","thìa cà phê; tsp","/ˈtiːspuːn/",""],["tablespoon","n.","thìa canh; tbsp","/ˈteɪbəlspuːn/",""],["litre","n.","lít; l","/ˈliːtə/",""],["millilitre","n.","mi-li-lít; ml","/ˈmɪlɪliːtə/",""],["kilo","n.","ki-lô-gam; kg","/ˈkiːləʊ/",""],["gram","n.","gam; g","/ɡræm/",""],["omelette","n.","trứng tráng","/ˈɒmlət/",""],["pancake","n.","bánh kếp","/ˈpænkeɪk/",""],["butter","n.","bơ","/ˈbʌtə/",""],["onion","n.","hành tây","/ˈʌnjən/",""],["pepper","n.","hạt tiêu","/ˈpepə/",""],["ingredient","n.","nguyên liệu","/ɪnˈɡriːdiənt/",""]],"u5l3":[["countable noun","n. phr.","danh từ đếm được","/ˈkaʊntəbl naʊn/"],["uncountable noun","n. phr.","danh từ không đếm được","/ʌnˈkaʊntəbl naʊn/"],["quantity","n.","số lượng","/ˈkwɒntəti/",""],["recipe","n.","công thức nấu ăn","/ˈresəpi/",""]],"u5l4":[["eel","n","con lươn","/iːl/"],["foreign","adj","nước ngoài","/ˈfɒrən/","foreigner (n): người nước ngoài"],["favourite","adj","ưa thích","/ˈfeɪvərɪt/"],["interview","v / n","phỏng vấn; cuộc phỏng vấn","/ˈɪntəvjuː/","interviewer (n): người phỏng vấn · interviewee (n): người được phỏng vấn"],["try","v","thử","/traɪ/"]],"u5l5":[["snack","n","đồ ăn nhẹ, đồ ăn vặt","/snæk/"],["taste","n / v","vị; nếm","/teɪst/","tasty (adj): ngon"],["broth","n","nước dùng","/brɒθ/"],["stew","v","hầm","/stjuː/","stewing (V-ing): việc hầm"],["boneless","adj","không xương","/ˈbəʊnləs/","bone (n): xương"]],"u5l6":[["meal","n","bữa ăn","/miːl/"],["breakfast","n","bữa sáng","/ˈbrekfəst/"],["lunch","n","bữa trưa","/lʌntʃ/"],["dinner","n","bữa tối","/ˈdɪnə(r)/"],["fabulous","adj","tuyệt vời","/ˈfæbjələs/"],["healthy","adj","lành mạnh, tốt cho sức khỏe","/ˈhelθi/","health (n): sức khỏe"]],"u5l7":[["cook","v.","nấu ăn","/kʊk/","cooking (n.): việc nấu ăn"],["health","n.","sức khỏe","/helθ/","healthy (adj.): lành mạnh"],["salt","n.","muối","/sɒlt/","salty (adj.): mặn"],["fry","v.","rán, chiên","/fraɪ/","fried (adj.): được rán"],["taste","n./v.","vị; nếm","/teɪst/","tasty (adj.): ngon"],["mix","v.","trộn","/mɪks/","mixture (n.): hỗn hợp"]],"u5l8":[["cook","v.","nấu ăn","/kʊk/","cooking (n.): việc nấu ăn"],["health","n.","sức khỏe","/helθ/","healthy (adj.): lành mạnh"],["salt","n.","muối","/sɒlt/","salty (adj.): mặn"],["fry","v.","rán, chiên","/fraɪ/","fried (adj.): được rán"],["taste","n./v.","vị; nếm","/teɪst/","tasty (adj.): ngon"],["mix","v.","trộn","/mɪks/","mixture (n.): hỗn hợp"]],"u5l9":[["cook","v.","nấu ăn","/kʊk/","cooking (n.): việc nấu ăn"],["health","n.","sức khỏe","/helθ/","healthy (adj.): lành mạnh"],["salt","n.","muối","/sɒlt/","salty (adj.): mặn"],["fry","v.","rán, chiên","/fraɪ/","fried (adj.): được rán"],["taste","n./v.","vị; nếm","/teɪst/","tasty (adj.): ngon"],["mix","v.","trộn","/mɪks/","mixture (n.): hỗn hợp"]],"u6l1":[["lower secondary school","n. phr.","trường trung học cơ sở","/ˈləʊə(r) ˈsekəndri skuːl/"],["member","n.","thành viên","/ˈmembə(r)/","membership (n.): tư cách thành viên; sự tham gia"],["remind","v.","nhắc nhở, gợi nhớ","/rɪˈmaɪnd/","reminder (n.): lời nhắc, vật nhắc nhở"],["visit","v. / n.","tham quan; chuyến thăm","/ˈvɪzɪt/","visitor (n.): khách tham quan"],["computer room","n. phr.","phòng máy tính","/kəmˈpjuːtə(r) ruːm/"],["school library","n. phr.","thư viện trường","/skuːl ˈlaɪbrəri/","librarian (n.): thủ thư"],["school garden","n. phr.","vườn trường","/skuːl ˈɡɑːdn/"],["playground","n.","sân chơi","/ˈpleɪɡraʊnd/"],["gym","n.","phòng tập thể dục","/dʒɪm/"]],"u6l2":[["entrance examination","n. phr.","kỳ thi đầu vào","/ˈentrəns ɪɡˌzæmɪˈneɪʃn/","examine (v.): kiểm tra, xem xét · examiner (n.): giám khảo"],["school facilities","n. phr.","cơ sở vật chất của trường","/skuːl fəˈsɪlətiz/","facility (n.): cơ sở, tiện ích"],["outdoor activities","n. phr.","hoạt động ngoài trời","/ˈaʊtdɔː(r) ækˈtɪvətiz/","activity (n.): hoạt động · active (adj.): năng động · actively (adv.): một cách tích cực"],["midterm test","n. phr.","bài kiểm tra giữa kỳ","/ˌmɪdtɜːm test/"],["gifted students","n. phr.","học sinh có năng khiếu","/ˈɡɪftɪd ˈstjuːdnts/","gift (n.): năng khiếu; món quà · gifted (adj.): có năng khiếu"]],"u6l3":[["at","prep.","vào lúc; ở, tại","/æt/"],["in","prep.","vào; ở trong","/ɪn/"],["on","prep.","vào; ở trên","/ɒn/"],["break time","n. phr.","giờ ra chơi","/ˈbreɪk taɪm/"],["staffroom","n.","phòng giáo viên","/ˈstɑːfruːm/"],["travel agent’s","n. phr.","văn phòng đại lý du lịch","/ˈtrævl ˈeɪdʒənts/"]],"u6l4":[["overseas","adj. / adv.","ở nước ngoài","/ˌəʊvəˈsiːz/"],["learning resources","n. phr.","nguồn học liệu","/ˈlɜːnɪŋ rɪˈsɔːsɪz/"],["modern","adj.","hiện đại","/ˈmɒdn/","modernise (v.): hiện đại hóa"],["science laboratory","n. phr.","phòng thí nghiệm khoa học","/ˈsaɪəns ləˈbɒrətri/"],["activity studio","n. phr.","phòng sinh hoạt, hoạt động","/ækˈtɪvəti ˈstjuːdiəʊ/"],["school trip","n. phr.","chuyến tham quan của trường","/skuːl trɪp/"]],"u6l5":[["well-known","adj.","nổi tiếng","/ˌwel ˈnəʊn/"],["gifted","adj.","có năng khiếu","/ˈɡɪftɪd/","gift (n.): năng khiếu; món quà"],["intelligent","adj.","thông minh","/ɪnˈtelɪdʒənt/","intelligence (n.): trí thông minh"],["hard-working","adj.","chăm chỉ","/ˌhɑːd ˈwɜːkɪŋ/"],["royal","adj.","thuộc hoàng gia","/ˈrɔɪəl/","royalty (n.): hoàng gia"],["entrance exam","n. phr.","kỳ thi đầu vào","/ˈentrəns ɪɡˈzæm/","examine (v.): kiểm tra · examination (n.): kỳ thi"],["projector","n.","máy chiếu","/prəˈdʒektə(r)/"],["English lab","n. phr.","phòng thực hành tiếng Anh","/ˈɪŋɡlɪʃ læb/"]],"u6l6":[["outdoor activity","n. phr.","hoạt động ngoài trời","/ˈaʊtdɔː(r) ækˈtɪvəti/","active (adj.): năng động · actively (adv.): một cách tích cực"],["recycle","v.","tái chế","/ˌriːˈsaɪkl/","recycling (n.): việc tái chế · recyclable (adj.): có thể tái chế"],["encourage","v.","khuyến khích","/ɪnˈkʌrɪdʒ/","encouragement (n.): sự khuyến khích"],["protect","v.","bảo vệ","/prəˈtekt/","protection (n.): sự bảo vệ"],["environment","n.","môi trường","/ɪnˈvaɪrənmənt/","environmental (adj.): thuộc môi trường"],["vegetable","n.","rau","/ˈvedʒtəbl/"]],"u6l7":[["facility","n.","cơ sở, tiện ích","/fəˈsɪləti/","facilities (n. plural): cơ sở vật chất, tiện ích"],["gifted","adj.","có năng khiếu","/ˈɡɪftɪd/","gift (n.): năng khiếu; món quà"],["activity","n.","hoạt động","/ækˈtɪvəti/","active (adj.): năng động · actively (adv.): một cách tích cực"],["locate","v.","đặt, định vị","/ləʊˈkeɪt/","location (n.): vị trí"],["visit","v. / n.","tham quan; chuyến thăm","/ˈvɪzɪt/","visitor (n.): khách tham quan"]],"u6l8":[["facility","n.","cơ sở, tiện ích","/fəˈsɪləti/","facilities (n. plural): cơ sở vật chất"],["gift","n.","năng khiếu; món quà","/ɡɪft/","gifted (adj.): có năng khiếu"],["examine","v.","kiểm tra","/ɪɡˈzæmɪn/","examination (n.): kỳ thi"],["member","n.","thành viên","/ˈmembə(r)/","membership (n.): tư cách thành viên"],["active","adj.","năng động","/ˈæktɪv/","activity (n.): hoạt động · activities (n. plural): các hoạt động"],["visit","v. / n.","tham quan; chuyến thăm","/ˈvɪzɪt/","visitor (n.): khách tham quan"]],"u6l9":[["entrance examination","n. phr.","kỳ thi đầu vào","/ˈentrəns ɪɡˌzæmɪˈneɪʃn/","examine (v.): kiểm tra, xem xét · examiner (n.): giám khảo"],["school facilities","n. phr.","cơ sở vật chất của trường","/skuːl fəˈsɪlətiz/","facility (n.): cơ sở, tiện ích"],["outdoor activities","n. phr.","hoạt động ngoài trời","/ˈaʊtdɔː(r) ækˈtɪvətiz/","activity (n.): hoạt động · active (adj.): năng động · actively (adv.): một cách tích cực"],["midterm test","n. phr.","bài kiểm tra giữa kỳ","/ˌmɪdtɜːm test/"],["gifted students","n. phr.","học sinh có năng khiếu","/ˈɡɪftɪd ˈstjuːdnts/","gift (n.): năng khiếu; món quà · gifted (adj.): có năng khiếu"],["at","prep.","vào lúc; ở, tại","/æt/"],["in","prep.","vào; ở trong","/ɪn/"],["on","prep.","vào; ở trên","/ɒn/"],["break time","n. phr.","giờ ra chơi","/ˈbreɪk taɪm/"],["staffroom","n.","phòng giáo viên","/ˈstɑːfruːm/"],["travel agent’s","n. phr.","văn phòng đại lý du lịch","/ˈtrævl ˈeɪdʒənts/"]],"u14l1":[["perform","v","biểu diễn","/pəˈfɔːm/","performance (n): buổi biểu diễn · performer (n): người biểu diễn"],["compose","v","sáng tác","/kəmˈpəʊz/","composer (n): nhà soạn nhạc · composition (n): tác phẩm"],["gifted","adj","có năng khiếu","/ˈɡɪftɪd/","gift (n): năng khiếu; món quà"],["entrance exam","n. phr.","kỳ thi đầu vào","/ˈentrəns ɪɡˈzæm/"],["classical","adj","thuộc nhạc cổ điển","/ˈklæsɪkl/"],["in advance","adv. phr.","trước","/ɪn ədˈvɑːns/"],["campfire","n","lửa trại","/ˈkæmpfaɪə(r)/"]],"u14l2":[["orchestra","n","dàn nhạc","/ˈɔːkɪstrə/"],["audience","n","khán giả","/ˈɔːdiəns/"],["perform","v","biểu diễn","/pəˈfɔːm/","performance (n): buổi biểu diễn"],["starter","n","món khai vị","/ˈstɑːtə(r)/"],["main dish","n. phr.","món chính","/meɪn dɪʃ/"],["dessert","n","món tráng miệng","/dɪˈzɜːt/"],["taste","v / n","nếm; vị","/teɪst/","tasty (adj): ngon"]],"u7l1":[["cycle","v","đạp xe","/ˈsaɪkl/","cyclist (n): người đi xe đạp · cycling (n): việc đạp xe"],["traffic jam","n. phr.","tắc đường","/ˈtræfɪk dʒæm/"],["cross the road","v. phr.","băng qua đường","/krɒs ðə rəʊd/","crossing (n): chỗ qua đường"],["rush hour","n. phr.","giờ cao điểm","/ˈrʌʃ aʊə(r)/"],["crowded","adj","đông đúc","/ˈkraʊdɪd/","crowd (n): đám đông"],["teach","v","dạy","/tiːtʃ/","taught (past / p.p.): đã dạy"]],"u7l2":[["road sign","n. phr.","biển báo giao thông","/ˈrəʊd saɪn/"],["cycle lane","n. phr.","làn đường dành cho xe đạp","/ˈsaɪkl leɪn/"],["traffic lights","n. phr.","đèn giao thông","/ˈtræfɪk laɪts/"],["ride","v","đi xe đạp, xe máy","/raɪd/","rider (n): người đi xe"],["drive","v","lái xe","/draɪv/","driver (n): người lái xe"],["sail","v","đi thuyền","/seɪl/","sailor (n): thủy thủ"],["pavement","n","vỉa hè","/ˈpeɪvmənt/"]],"u7l3":[["distance","n","khoảng cách","/ˈdɪstəns/","distant (adj): xa"],["nearest","adj","gần nhất","/ˈnɪərɪst/","near (adj / adv): gần"],["careful","adj","cẩn thận","/ˈkeəfl/","carefully (adv): một cách cẩn thận · careless (adj): bất cẩn"],["dangerous","adj","nguy hiểm","/ˈdeɪndʒərəs/","danger (n): sự nguy hiểm · dangerously (adv): một cách nguy hiểm"],["overweight","adj","thừa cân","/ˌəʊvəˈweɪt/"]],"u7l4":[["means of transport","n. phr.","phương tiện giao thông","/miːnz əv ˈtrænspɔːt/"],["system","n","hệ thống","/ˈsɪstəm/"],["roof","n","mái","/ruːf/"],["fine","v / n","phạt tiền; tiền phạt","/faɪn/"],["handlebars","n. plural","tay lái xe đạp","/ˈhændlbɑːz/"],["allow","v","cho phép","/əˈlaʊ/","allowed (adj): được phép"]],"u7l5":[["pedestrian","n","người đi bộ","/pəˈdestriən/"],["passenger","n","hành khách","/ˈpæsɪndʒə(r)/"],["obey","v","tuân thủ","/əˈbeɪ/","disobey (v): không tuân thủ · obedient (adj): biết vâng lời"],["seatbelt","n","dây an toàn","/ˈsiːtbelt/"],["signal","n / v","tín hiệu; ra hiệu","/ˈsɪɡnəl/"],["safety","n","sự an toàn","/ˈseɪfti/","safe (adj): an toàn · safely (adv): một cách an toàn · unsafe (adj): không an toàn"]],"u7l6":[["traffic problem","n. phr.","vấn đề giao thông","/ˈtræfɪk ˈprɒbləm/"],["population","n","dân số","/ˌpɒpjuˈleɪʃn/"],["increase","n / v","sự gia tăng; tăng","/ɪnˈkriːs/"],["narrow","adj","hẹp","/ˈnærəʊ/"],["bumpy","adj","gồ ghề","/ˈbʌmpi/","bump (n): chỗ gồ, chỗ xóc"],["obey","v","tuân thủ","/əˈbeɪ/","disobey (v): không tuân thủ"]],"u7l7":[["road user","n. phr.","người tham gia giao thông","/ˈrəʊd juːzə(r)/"],["passenger","n","hành khách","/ˈpæsɪndʒə(r)/"],["pilot","n","phi công","/ˈpaɪlət/"],["cardboard","n","bìa cứng","/ˈkɑːdbɔːd/"],["warn","v","cảnh báo","/wɔːn/","warning (n): lời cảnh báo"],["information","n","thông tin","/ˌɪnfəˈmeɪʃn/","inform (v): thông báo"]],"u8l1":[["comedy","n","phim hài","/ˈkɒmədi/","comedian (n): diễn viên hài"],["fantasy","n","phim giả tưởng; sự tưởng tượng","/ˈfæntəsi/","fantastic (adj): tuyệt vời"],["documentary","n","phim tài liệu","/ˌdɒkjuˈmentri/"],["horror film","n. phr.","phim kinh dị","/ˈhɒrə(r) fɪlm/"],["science fiction film","n. phr.","phim khoa học viễn tưởng","/ˌsaɪəns ˈfɪkʃn fɪlm/"],["frightening","adj","đáng sợ","/ˈfraɪtnɪŋ/","frighten (v): làm sợ · frightened (adj): sợ hãi"],["moving","adj","cảm động","/ˈmuːvɪŋ/","move (v): làm cảm động; di chuyển"],["review","n / v","bài nhận xét; nhận xét","/rɪˈvjuː/"]],"u8l2":[["dull","adj","buồn tẻ","/dʌl/"],["violent","adj","bạo lực","/ˈvaɪələnt/","violence (n): bạo lực"],["confusing","adj","khó hiểu","/kənˈfjuːzɪŋ/","confuse (v): làm bối rối · confused (adj): bối rối · confusion (n): sự bối rối"],["shocking","adj","gây sốc","/ˈʃɒkɪŋ/","shock (v / n): gây sốc; cú sốc · shocked (adj): bị sốc"],["enjoyable","adj","thú vị","/ɪnˈdʒɔɪəbl/","enjoy (v): thích · enjoyment (n): sự thích thú"]],"u8l3":[["amateur","adj / n","không chuyên; người nghiệp dư","/ˈæmətə(r)/"],["performance","n","sự thể hiện; màn trình diễn","/pəˈfɔːməns/","perform (v): biểu diễn · performer (n): người biểu diễn"],["leading role","n. phr.","vai chính","/ˌliːdɪŋ ˈrəʊl/"],["success","n","sự thành công","/səkˈses/","succeed (v): thành công · successful (adj): thành công · successfully (adv): một cách thành công"]],"u8l4":[["suggest","v","đề nghị","/səˈdʒest/","suggestion (n): lời đề nghị"],["accept","v","chấp nhận","/əkˈsept/","acceptance (n): sự chấp nhận"],["decline","v","từ chối","/dɪˈklaɪn/"],["survey","n / v","cuộc khảo sát; khảo sát","/ˈsɜːveɪ/"],["star","v / n","đóng vai chính; ngôi sao","/stɑː(r)/"],["favourite","adj / n","yêu thích; người hoặc vật yêu thích","/ˈfeɪvərɪt/"]],"u8l5":[["series","n","loạt phim","/ˈsɪəriːz/"],["wizard","n","phù thủy nam","/ˈwɪzəd/"],["must-see","n / adj","bộ phim rất đáng xem; rất đáng xem","/ˌmʌst ˈsiː/"],["gripping","adj","hấp dẫn, lôi cuốn","/ˈɡrɪpɪŋ/"],["direct","v","đạo diễn","/daɪˈrekt/","director (n): đạo diễn"],["powerful","adj","mạnh mẽ","/ˈpaʊəfl/","power (n): sức mạnh"],["amazing","adj","đáng kinh ngạc","/əˈmeɪzɪŋ/","amaze (v): làm kinh ngạc · amazed (adj): kinh ngạc"]],"u8l6":[["naughty","adj","tinh nghịch","/ˈnɔːti/"],["twins","n. plural","cặp song sinh","/twɪnz/","twin (n / adj): người sinh đôi; sinh đôi"],["star","v / n","đóng vai chính; ngôi sao","/stɑː(r)/"],["character","n","nhân vật","/ˈkærəktə(r)/"],["summary","n","bản tóm tắt","/ˈsʌməri/","summarise (v): tóm tắt"]],"u8l7":[["comedy","n","phim hài","/ˈkɒmədi/","comedian (n): diễn viên hài"],["fantasy","n","phim giả tưởng; sự tưởng tượng","/ˈfæntəsi/","fantastic (adj): tuyệt vời"],["documentary","n","phim tài liệu","/ˌdɒkjuˈmentri/"],["horror film","n. phr.","phim kinh dị","/ˈhɒrə(r) fɪlm/"],["science fiction film","n. phr.","phim khoa học viễn tưởng","/ˌsaɪəns ˈfɪkʃn fɪlm/"],["poster","n","áp phích","/ˈpəʊstə(r)/"],["exhibition","n","cuộc triển lãm","/ˌeksɪˈbɪʃn/","exhibit (v): trưng bày"],["opinion","n","ý kiến","/əˈpɪnjən/"],["vote","v / n","bỏ phiếu; phiếu bầu","/vəʊt/"]],"u9l1":[["folk dance","n. phr.","điệu múa dân gian","/ˈfəʊk dɑːns/"],["costume","n","trang phục","/ˈkɒstjuːm/"],["float","n","xe diễu hành","/fləʊt/"],["parade","n / v","cuộc diễu hành; diễu hành","/pəˈreɪd/"],["feast","n","bữa tiệc","/fiːst/"],["fireworks display","n. phr.","màn bắn pháo hoa","/ˈfaɪəwɜːks dɪˈspleɪ/"],["celebrate","v","kỷ niệm; tổ chức lễ","/ˈselɪbreɪt/","celebration (n): lễ kỷ niệm; sự tổ chức lễ"]],"u9l2":[["Easter","n","lễ Phục sinh","/ˈiːstə(r)/"],["Halloween","n","lễ Halloween","/ˌhæləʊˈiːn/"],["Thanksgiving","n","lễ Tạ ơn","/ˌθæŋksˈɡɪvɪŋ/"],["Christmas","n","lễ Giáng sinh","/ˈkrɪsməs/"],["Mid-Autumn Festival","n. phr.","Tết Trung thu","/ˌmɪd ˈɔːtəm ˈfestɪvl/"],["carve","v","chạm khắc","/kɑːv/","carving (n): sự chạm khắc"],["perform","v","biểu diễn","/pəˈfɔːm/","performance (n): màn biểu diễn · performer (n): người biểu diễn"],["prepare","v","chuẩn bị","/prɪˈpeə(r)/","preparation (n): sự chuẩn bị"]],"u9l3":[["auxiliary verb","n. phr.","trợ động từ","/ɔːɡˈzɪliəri vɜːb/"],["modal verb","n. phr.","động từ khuyết thiếu","/ˌməʊdl ˈvɜːb/"],["costume","n","trang phục","/ˈkɒstjuːm/"],["lunar month","n. phr.","tháng âm lịch","/ˈluːnə(r) mʌnθ/"]],"u9l4":[["disappoint","v","làm thất vọng","/ˌdɪsəˈpɔɪnt/","disappointed (adj): thất vọng · disappointing (adj): gây thất vọng · disappointment (n): sự thất vọng"],["symbol","n","biểu tượng","/ˈsɪmbl/","symbolise (v): tượng trưng"],["meaning","n","ý nghĩa","/ˈmiːnɪŋ/","mean (v): có nghĩa"],["reunion","n","sự sum họp","/ˌriːˈjuːniən/"],["prosperity","n","sự thịnh vượng","/prɒˈsperəti/","prosperous (adj): thịnh vượng"]],"u9l5":[["gather","v","tụ họp","/ˈɡæðə(r)/","gathering (n): sự tụ họp"],["feature","v","giới thiệu như điểm nổi bật","/ˈfiːtʃə(r)/"],["twins","n. plural","cặp song sinh","/twɪnz/","twin (n / adj): người sinh đôi; sinh đôi"],["perform","v","biểu diễn","/pəˈfɔːm/","performance (n): màn biểu diễn · performer (n): người biểu diễn"],["uniform","n","đồng phục","/ˈjuːnɪfɔːm/"]],"u9l6":[["turkey","n","gà tây","/ˈtɜːki/"],["cornbread","n","bánh ngô","/ˈkɔːnbred/"],["gather","v","tụ họp","/ˈɡæðə(r)/","gathering (n): sự tụ họp"],["traditional","adj","truyền thống","/trəˈdɪʃənl/","tradition (n): truyền thống · traditionally (adv): theo truyền thống"],["adult","n","người lớn","/ˈædʌlt/"]],"u9l7":[["lion dance","n. phr.","múa lân","/ˈlaɪən dɑːns/"],["float","n","xe diễu hành","/fləʊt/"],["costume","n","trang phục","/ˈkɒstjuːm/"],["gathering","n","sự tụ họp","/ˈɡæðərɪŋ/","gather (v): tụ họp"],["create","v","sáng tạo","/kriˈeɪt/","creation (n): sự sáng tạo · creative (adj): sáng tạo"]],"u15l1":[["feast","n","bữa tiệc","/fiːst/"],["shocking","adj","gây sốc","/ˈʃɒkɪŋ/","shock (v / n): gây sốc; cú sốc"],["fantasy","n","phim giả tưởng","/ˈfæntəsi/"],["violent","adj","bạo lực","/ˈvaɪələnt/","violence (n): bạo lực"],["distance","n","khoảng cách","/ˈdɪstəns/"]],"u15l2":[["unusual","adj","khác thường","/ʌnˈjuːʒuəl/","usual (adj): thông thường · usually (adv): thường xuyên"],["pole","n","cây cột","/pəʊl/"],["ham","n","giăm bông","/hæm/"],["water cannon","n. phr.","vòi phun nước áp lực","/ˈwɔːtə(r) ˈkænən/"],["relationship","n","mối quan hệ","/rɪˈleɪʃnʃɪp/"],["public transport","n. phr.","phương tiện giao thông công cộng","/ˌpʌblɪk ˈtrænspɔːt/"]],"u10l1":[["energy","n","năng lượng","/ˈenədʒi/","energetic (adj): tràn đầy năng lượng"],["source","n","nguồn","/sɔːs/"],["renew","v","làm mới; tái tạo","/rɪˈnjuː/","renewable (adj): có thể tái tạo · non-renewable (adj): không thể tái tạo"],["coal","n","than đá","/kəʊl/"],["oil","n","dầu mỏ","/ɔɪl/"],["natural gas","n. phr.","khí tự nhiên","/ˌnætʃrəl ˈɡæs/"],["replace","v","thay thế","/rɪˈpleɪs/","replacement (n): sự thay thế"],["run out","phr. v.","cạn kiệt","/rʌn aʊt/"]],"u10l2":[["solar energy","n. phr.","năng lượng mặt trời","/ˈsəʊlər ˈenədʒi/"],["wind energy","n. phr.","năng lượng gió","/wɪnd ˈenədʒi/"],["hydro energy","n. phr.","thủy năng","/ˈhaɪdrəʊ ˈenədʒi/"],["nuclear energy","n. phr.","năng lượng hạt nhân","/ˈnjuːkliə(r) ˈenədʒi/"],["pollute","v","gây ô nhiễm","/pəˈluːt/","pollution (n): sự ô nhiễm · polluted (adj): bị ô nhiễm · polluting (adj): gây ô nhiễm"],["danger","n","sự nguy hiểm","/ˈdeɪndʒə(r)/","dangerous (adj): nguy hiểm · dangerously (adv): một cách nguy hiểm"],["recycle","v","tái chế","/ˌriːˈsaɪkl/","recycling (n): việc tái chế · recyclable (adj): có thể tái chế"],["government","n","chính phủ","/ˈɡʌvənmənt/"]],"u10l3":[["develop","v","phát triển","/dɪˈveləp/","development (n): sự phát triển"],["reduce","v","giảm","/rɪˈdjuːs/","reduction (n): sự giảm"],["protect","v","bảo vệ","/prəˈtekt/","protection (n): sự bảo vệ"],["environment","n","môi trường","/ɪnˈvaɪrənmənt/","environmental (adj): thuộc môi trường"]],"u10l4":[["explain","v","giải thích","/ɪkˈspleɪn/","explanation (n): lời giải thích"],["mean","v","có nghĩa","/miːn/","meaning (n): ý nghĩa · meaningful (adj): có ý nghĩa"],["save","v","tiết kiệm; cứu","/seɪv/","saving (n): sự tiết kiệm"],["public transport","n. phr.","phương tiện giao thông công cộng","/ˌpʌblɪk ˈtrænspɔːt/"],["light bulb","n. phr.","bóng đèn","/ˈlaɪt bʌlb/"],["warm","v / adj","làm ấm; ấm áp","/wɔːm/"]],"u10l5":[["energy","n","năng lượng","/ˈenədʒi/","energetic (adj): tràn đầy năng lượng"],["source","n","nguồn","/sɔːs/"],["renew","v","làm mới; tái tạo","/rɪˈnjuː/","renewable (adj): có thể tái tạo · non-renewable (adj): không thể tái tạo"],["limit","v / n","giới hạn","/ˈlɪmɪt/","limited (adj): có hạn"],["available","adj","sẵn có","/əˈveɪləbl/","availability (n): sự sẵn có"],["safe","adj","an toàn","/seɪf/","safety (n): sự an toàn · safely (adv): một cách an toàn"],["rely on","phr. v.","phụ thuộc vào; dựa vào","/rɪˈlaɪ ɒn/","reliable (adj): đáng tin cậy"],["advantage","n","ưu điểm","/ədˈvɑːntɪdʒ/","disadvantage (n): nhược điểm"]],"u10l6":[["electricity","n","điện","/ɪˌlekˈtrɪsəti/","electric (adj): chạy bằng điện · electrical (adj): thuộc về điện"],["appliance","n","thiết bị gia dụng","/əˈplaɪəns/"],["solar panel","n. phr.","tấm pin năng lượng mặt trời","/ˈsəʊlə(r) ˈpænl/"],["low energy light bulb","n. phr.","bóng đèn tiết kiệm năng lượng","/ləʊ ˈenədʒi ˈlaɪt bʌlb/"],["turn off","phr. v.","tắt","/tɜːn ɒf/"],["heat","v / n","làm nóng; nhiệt","/hiːt/","heating (n): việc sưởi ấm"]],"u10l7":[["energy","n","năng lượng","/ˈenədʒi/","energetic (adj): tràn đầy năng lượng"],["source","n","nguồn","/sɔːs/"],["renew","v","làm mới; tái tạo","/rɪˈnjuː/","renewable (adj): có thể tái tạo · non-renewable (adj): không thể tái tạo"],["effect","n","tác động; hiệu quả","/ɪˈfekt/","effective (adj): hiệu quả · effectively (adv): một cách hiệu quả"],["drip","v","nhỏ giọt","/drɪp/"],["overheat","v","làm quá nóng","/ˌəʊvəˈhiːt/"],["overcool","v","làm quá lạnh","/ˌəʊvəˈkuːl/"]],"u11l1":[["hyperloop","n","hệ thống tàu siêu tốc trong ống","/ˈhaɪpəluːp/"],["teleporter","n","thiết bị dịch chuyển tức thời (giả tưởng)","/ˈtelɪpɔːtə(r)/"],["traffic jam","n. phr.","kẹt xe","/ˈtræfɪk dʒæm/"],["fume","n","khí, khói có hại","/fjuːm/"],["eco-friendly","adj","thân thiện với môi trường","/ˌiːkəʊ ˈfrendli/"],["pollute","v","gây ô nhiễm","/pəˈluːt/","pollution (n): sự ô nhiễm · polluting (adj): gây ô nhiễm"],["travel","v / n","đi lại; sự đi lại","/ˈtrævl/","traveller (n): người đi du lịch"]],"u11l2":[["bamboo-copter","n","chong chóng tre (phương tiện giả tưởng)","/ˌbæmˈbuː ˈkɒptə(r)/"],["skyTran","n","hệ thống tàu điện trên cao","/ˈskaɪtræn/"],["solar-powered","adj","chạy bằng năng lượng mặt trời","/ˌsəʊlə ˈpaʊəd/"],["driver","n","người lái xe","/ˈdraɪvə(r)/","drive (v): lái xe · driverless (adj): không người lái"],["sail","v","đi bằng thuyền buồm","/seɪl/","sailing (n): việc đi thuyền buồm"],["fly","v","bay","/flaɪ/","flight (n): chuyến bay"],["autopilot","n","bộ phận / chế độ lái tự động","/ˈɔːtəʊpaɪlət/"]],"u11l3":[["predict","v","dự đoán","/prɪˈdɪkt/","prediction (n): sự dự đoán"],["possessive pronoun","n. phr.","đại từ sở hữu","/pəˈzesɪv ˈprəʊnaʊn/"],["parking place","n. phr.","chỗ đỗ xe","/ˈpɑːkɪŋ pleɪs/"],["disappear","v","biến mất","/ˌdɪsəˈpɪə(r)/","disappearance (n): sự biến mất"],["appear","v","xuất hiện","/əˈpɪə(r)/","appearance (n): sự xuất hiện"]],"u11l4":[["certainly","adv","chắc chắn","/ˈsɜːtnli/","certain (adj): chắc chắn"],["probably","adv","có lẽ","/ˈprɒbəbli/","probable (adj): có khả năng xảy ra · probability (n): khả năng xảy ra"],["self-balancing","adj","tự cân bằng","/ˌself ˈbælənsɪŋ/"],["convenient","adj","tiện lợi","/kənˈviːniənt/","convenience (n): sự tiện lợi · conveniently (adv): một cách thuận tiện"],["switch","n / v","công tắc; bật / tắt","/swɪtʃ/"],["solowheel","n","xe điện một bánh","/ˈsəʊləʊwiːl/"]],"u11l5":[["charge","v","sạc điện","/tʃɑːdʒ/","charger (n): bộ sạc"],["passenger","n","hành khách","/ˈpæsɪndʒə(r)/"],["economical","adj","tiết kiệm","/ˌiːkəˈnɒmɪkl/","economically (adv): một cách tiết kiệm · economy (n): nền kinh tế; sự tiết kiệm"],["function","n","chức năng","/ˈfʌŋkʃn/"],["introduce","v","giới thiệu","/ˌɪntrəˈdjuːs/","introduction (n): sự giới thiệu"],["comfort","n","sự thoải mái","/ˈkʌmfət/","comfortable (adj): thoải mái · comfortably (adv): một cách thoải mái"],["run on","phr. v.","chạy bằng (nhiên liệu)","/rʌn ɒn/"]],"u11l6":[["bullet train","n. phr.","tàu cao tốc hình đầu đạn","/ˈbʊlɪt treɪn/"],["accident","n","tai nạn","/ˈæksɪdənt/"],["avoid","v","tránh","/əˈvɔɪd/","avoidable (adj): có thể tránh được"],["noise","n","tiếng ồn","/nɔɪz/","noisy (adj): ồn ào"],["advantage","n","ưu điểm","/ədˈvɑːntɪdʒ/","disadvantage (n): nhược điểm"],["convenient","adj","tiện lợi","/kənˈviːniənt/","convenience (n): sự tiện lợi"],["expensive","adj","đắt tiền","/ɪkˈspensɪv/","inexpensive (adj): không đắt tiền"]],"u11l7":[["bamboo-copter","n","chong chóng tre (phương tiện giả tưởng)","/ˌbæmˈbuː ˈkɒptə(r)/"],["skyTran","n","hệ thống tàu điện trên cao","/ˈskaɪtræn/"],["solar-powered","adj","chạy bằng năng lượng mặt trời","/ˌsəʊlə ˈpaʊəd/"],["driver","n","người lái xe","/ˈdraɪvə(r)/","drive (v): lái xe · driverless (adj): không người lái"],["electricity","n","điện","/ɪˌlekˈtrɪsəti/","electric (adj): chạy bằng điện"],["create","v","tạo ra","/kriˈeɪt/","creation (n): sự tạo ra · creative (adj): sáng tạo"],["imagine","v","tưởng tượng","/ɪˈmædʒɪn/","imagination (n): trí tưởng tượng · imaginary (adj): tưởng tượng; không có thật"]],"u12l1":[["landscape","n","phong cảnh","/ˈlændskeɪp/"],["penguin","n","chim cánh cụt","/ˈpeŋɡwɪn/"],["sunset","n","hoàng hôn","/ˈsʌnset/"],["island","n","hòn đảo","/ˈaɪlənd/"],["Australia","n","nước Úc","/ɒˈstreɪliə/","Australian (adj / n): thuộc Úc; người Úc"],["amaze","v","làm kinh ngạc","/əˈmeɪz/","amazing (adj): đáng kinh ngạc · amazed (adj): kinh ngạc · amazement (n): sự kinh ngạc"],["outdoor","adj","ngoài trời","/ˈaʊtdɔː(r)/"]],"u12l2":[["island country","n. phr.","đảo quốc","/ˈaɪlənd ˈkʌntri/"],["Scottish kilt","n. phr.","váy truyền thống nam Scotland","/ˈskɒtɪʃ kɪlt/"],["tattoo","n / v","hình xăm; xăm","/təˈtuː/"],["castle","n","lâu đài","/ˈkɑːsl/"],["coastline","n","đường bờ biển","/ˈkəʊstlaɪn/"],["native","adj / n","bản địa; người bản địa","/ˈneɪtɪv/"],["unique","adj","độc đáo","/juˈniːk/","uniquely (adv): một cách độc đáo"],["ancient","adj","cổ xưa","/ˈeɪnʃənt/"],["local","adj / n","thuộc địa phương; người địa phương","/ˈləʊkl/"]],"u12l3":[["article","n","mạo từ","/ˈɑːtɪkl/"],["attract","v","thu hút","/əˈtrækt/","attraction (n): điểm thu hút; điểm tham quan · attractive (adj): hấp dẫn"],["capital","n","thủ đô","/ˈkæpɪtl/"],["entertain","v","giải trí","/ˌentəˈteɪn/","entertainment (n): sự giải trí"],["Canadian","adj / n","thuộc Canada; người Canada","/kəˈneɪdiən/"]],"u12l4":[["amaze","v","làm kinh ngạc","/əˈmeɪz/","amazing (adj): đáng kinh ngạc · amazed (adj): kinh ngạc · amazement (n): sự kinh ngạc"],["royal","adj","thuộc hoàng gia","/ˈrɔɪəl/"],["population","n","dân số","/ˌpɒpjuˈleɪʃn/","populate (v): cư trú"],["fact","n","sự thật; thông tin","/fækt/"],["coast","n","bờ biển","/kəʊst/","coastal (adj): ven biển"]],"u12l5":[["shine","v","chiếu sáng","/ʃaɪn/","shining (adj): tỏa sáng; chan hòa ánh nắng"],["ancient","adj","cổ xưa","/ˈeɪnʃənt/"],["history","n","lịch sử","/ˈhɪstri/","historic (adj): có ý nghĩa lịch sử · historical (adj): thuộc lịch sử"],["rich","adj","phong phú; giàu có","/rɪtʃ/","richness (n): sự phong phú"],["culture","n","văn hóa","/ˈkʌltʃə(r)/","cultural (adj): thuộc văn hóa"],["create","v","sáng tạo","/kriˈeɪt/","creative (adj): sáng tạo · creativity (n): óc sáng tạo"]],"u12l6":[["tour","n / v","chuyến tham quan; đi tham quan","/tʊə(r)/","tourist (n): du khách · tourism (n): ngành du lịch"],["guard","n / v","lính gác; bảo vệ","/ɡɑːd/"],["schedule","n","lịch trình","/ˈʃedjuːl/"],["collection","n","bộ sưu tập","/kəˈlekʃn/","collect (v): sưu tầm"],["diary entry","n. phr.","trang nhật ký","/ˈdaɪəri ˈentri/"]],"u12l7":[["landscape","n","phong cảnh","/ˈlændskeɪp/"],["penguin","n","chim cánh cụt","/ˈpeŋɡwɪn/"],["sunset","n","hoàng hôn","/ˈsʌnset/"],["island","n","hòn đảo","/ˈaɪlənd/"],["symbol","n","biểu tượng","/ˈsɪmbl/","symbolise (v): tượng trưng"],["native","adj / n","bản địa; người bản địa","/ˈneɪtɪv/"],["poster","n","áp phích","/ˈpəʊstə(r)/"]],"u16l1":[["source","n","nguồn","/sɔːs/"],["symbol","n","biểu tượng","/ˈsɪmbl/"],["attract","v","thu hút","/əˈtrækt/","attraction (n): điểm thu hút · attractive (adj): hấp dẫn"],["renew","v","tái tạo","/rɪˈnjuː/","renewable (adj): có thể tái tạo"],["electricity","n","điện","/ɪˌlekˈtrɪsəti/","electrical (adj): thuộc điện"],["nature","n","thiên nhiên","/ˈneɪtʃə(r)/","natural (adj): tự nhiên"],["nation","n","quốc gia","/ˈneɪʃn/","national (adj): thuộc quốc gia"]],"u16l2":[["source","n","nguồn","/sɔːs/"],["symbol","n","biểu tượng","/ˈsɪmbl/"],["attract","v","thu hút","/əˈtrækt/","attraction (n): điểm thu hút · attractive (adj): hấp dẫn"],["float plane","n. phr.","thủy phi cơ","/ˈfləʊt pleɪn/"],["dogsled","n","xe trượt tuyết do chó kéo","/ˈdɒɡsled/"],["lane","n","làn đường","/leɪn/"],["land","v","hạ cánh","/lænd/"],["take off","phr. v.","cất cánh","/teɪk ɒf/"]]};
+const VOCAB_MASTERED_KEY='els7-vocab-mastered-v1';
+const VOCAB_GROUPS=[
+  {id:'1',label:'Unit 1: Hobbies · Sở thích',units:['1']},
+  {id:'2',label:'Unit 2: Healthy Living · Sống khỏe mạnh',units:['2']},
+  {id:'3',label:'Unit 3: Community Service · Hoạt động cộng đồng',units:['3']},
+  {id:'13',label:'Review 1 · Ôn tập Units 1–3',units:['13']},
+  {id:'4',label:'Unit 4: Music and Arts · Âm nhạc & Nghệ thuật',units:['4']},
+  {id:'5',label:'Unit 5: Food and Drinks · Đồ ăn & Thức uống',units:['5']},
+  {id:'6',label:'Unit 6: A Visit to a School · Thăm trường học',units:['6']},
+  {id:'14',label:'Review 2 · Ôn tập Units 4–6',units:['14']},
+  {id:'7',label:'Unit 7: Traffic · Giao thông',units:['7']},
+  {id:'8',label:'Unit 8: Films · Phim ảnh',units:['8']},
+  {id:'9',label:'Unit 9: Festivals Around the World · Lễ hội',units:['9']},
+  {id:'15',label:'Review 3 · Ôn tập Units 7–9',units:['15']},
+  {id:'10',label:'Unit 10: Energy Sources · Nguồn năng lượng',units:['10']},
+  {id:'11',label:'Unit 11: Travelling in the Future · Giao thông tương lai',units:['11']},
+  {id:'12',label:'Unit 12: English-Speaking Countries · Các nước nói tiếng Anh',units:['12']},
+  {id:'16',label:'Review 4 · Ôn tập Units 10–12',units:['16']},
+  {id:'all',label:'🌟 Toàn bộ cả năm (Units 1–12 & Review 1–4)',units:['1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16']}
+];
+
+function getMasteredMap(){
+  try{const o=JSON.parse(localStorage.getItem(VOCAB_MASTERED_KEY)||'{}');return (o&&typeof o==='object')?o:{};}catch{return {};}
+}
+function saveMasteredMap(o){
+  try{localStorage.setItem(VOCAB_MASTERED_KEY,JSON.stringify(o));}catch{}
+}
+function mapVocabRows(u,rows){
+  return (rows||[]).map(row=>({unit:String(u),w:row[0],pos:row[1]||'',vi:row[2]||'',ipa:row[3]||'',forms:row[4]||''}));
+}
+function getLessonOptionsForUnit(groupId){
+  if(String(groupId)==='all')return [];
+  const uNum=Number(groupId);
+  const cfg=window.ELS_BRIDGE?.getConfig?.()||[];
+  const uObj=cfg.find(x=>x.n===uNum);
+  const names=uObj?.lessons||[];
+  const opts=[];
+  if(names.length){
+    names.forEach((lName,i)=>{
+      const lNum=i+1;
+      const rows=ELS_VOCAB_LESSONS[`u${uNum}l${lNum}`]||[];
+      if(rows.length)opts.push({lesson:String(lNum),label:`Tiết ${lNum}: ${lName} (${rows.length} từ)`,count:rows.length});
+    });
+  }else{
+    for(let lNum=1;lNum<=10;lNum++){
+      const rows=ELS_VOCAB_LESSONS[`u${uNum}l${lNum}`];
+      if(rows&&rows.length)opts.push({lesson:String(lNum),label:`Lesson ${lNum} (${rows.length} từ)`,count:rows.length});
+    }
+  }
+  return opts;
+}
+function getVocabWordsForSelection(groupId,lessonId='all'){
+  const gid=String(groupId||'1');
+  const lid=String(lessonId||'all');
+  const seen=new Map();
+  const addRow=(u,row)=>{
+    const w=row[0],k=w.toLowerCase();
+    const item={unit:String(u),w,pos:row[1]||'',vi:row[2]||'',ipa:row[3]||'',forms:row[4]||''};
+    const prev=seen.get(k);
+    if(!prev||(item.ipa.length>prev.ipa.length)||(item.forms.length>prev.forms.length)){
+      seen.set(k,item);
+    }
+  };
+  if(gid!=='all'&&lid!=='all'){
+    const rows=ELS_VOCAB_LESSONS[`u${gid}l${lid}`]||[];
+    rows.forEach(r=>addRow(gid,r));
+    if(seen.size)return [...seen.values()];
+  }
+  const g=VOCAB_GROUPS.find(x=>x.id===gid)||VOCAB_GROUPS[0];
+  g.units.forEach(u=>{
+    for(let l=1;l<=12;l++){
+      const rows=ELS_VOCAB_LESSONS[`u${u}l${l}`];
+      if(!rows)continue;
+      rows.forEach(r=>addRow(u,r));
+    }
+  });
+  return [...seen.values()];
+}
+
+window.ELS_OPEN_VOCAB_STUDIO=(initialUnitId=null,initialLessonId=null)=>{
+  const br=window.ELS_BRIDGE;
+  const isTeacher=(br?.ROLE==='teacher'||D.body.dataset.audience==='teacher');
+  const cur=br?.getCurrent?.();
+  let selectedGroup=String(initialUnitId||(cur?.unit)||'1');
+  if(!VOCAB_GROUPS.some(g=>g.id===selectedGroup))selectedGroup='1';
+
+  let selectedLesson='all';
+  if(initialLessonId!==null&&initialLessonId!==undefined&&String(initialLessonId)!==''){
+    selectedLesson=String(initialLessonId);
+  }else if(cur&&String(cur.unit)===selectedGroup&&cur.lesson){
+    selectedLesson=String(cur.lesson);
+  }
+
+  let activeMode='flashcard'; // flashcard | match | scramble | listen
+  let tvBig=false;
+
+  const dlg=D.createElement('dialog');
+  dlg.className='els-vg-dlg';
+  const closeStudio=()=>{
+    try{window.speechSynthesis?.cancel();}catch{}
+    dlg.close();dlg.remove();
+  };
+
+  function escHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+  dlg.innerHTML=`<div class="els-vg-head">
+      <h3>🎮 ${isTeacher?'Trò chơi Từ vựng lớp học (Theo từng Lesson)':'Luyện từ vựng theo từng Lesson'}</h3>
+      <div class="els-vg-head-tools">
+        ${isTeacher?'<button type="button" id="els-vg-tv" class="els-vg-head-btn" title="Phóng to chữ và nút để chiếu lên TV/máy chiếu">📺 Chiếu lớp</button>':''}
+        <button type="button" id="els-vg-sfx" class="els-vg-head-btn els-vg-sfx-btn"></button>
+        <button type="button" id="els-vg-close" class="els-vg-head-btn" style="font-size:16px;padding:4px 10px">✕</button>
+      </div>
+    </div>
+    <div class="els-vg-body">
+      <div class="els-vg-top-controls">
+        <select id="els-vg-unit" aria-label="Chọn Unit hoặc Review">
+          ${VOCAB_GROUPS.map(g=>`<option value="${g.id}"${g.id===selectedGroup?' selected':''}>${escHtml(g.label)}</option>`).join('')}
+        </select>
+        <select id="els-vg-lesson" aria-label="Chọn Lesson hoặc Cả Unit"></select>
+        <button type="button" id="els-vg-shuffle" class="els-v2-btn">🔀 Trộn mới</button>
+      </div>
+      <div class="els-vg-modes">
+        <button type="button" class="els-vg-mode-btn active" data-mode="flashcard"><span class="ico">🃏</span><span>Thẻ lật từ</span></button>
+        <button type="button" class="els-vg-mode-btn" data-mode="match"><span class="ico">🔗</span><span>Nối Anh–Việt</span></button>
+        <button type="button" class="els-vg-mode-btn" data-mode="scramble"><span class="ico">🔤</span><span>Xếp chữ</span></button>
+        <button type="button" class="els-vg-mode-btn" data-mode="listen"><span class="ico">🎧</span><span>Nghe Đúng/Sai</span></button>
+      </div>
+      <div id="els-vg-stage" class="els-vg-stage"></div>
+    </div>`;
+
+  D.body.appendChild(dlg);
+  window.ELS_SET_SFX(window.ELS_SFX_ENABLED());
+
+  const unitSel=dlg.querySelector('#els-vg-unit');
+  const lessonSel=dlg.querySelector('#els-vg-lesson');
+  const stageEl=dlg.querySelector('#els-vg-stage');
+  dlg.querySelector('#els-vg-close').onclick=closeStudio;
+  dlg.querySelector('#els-vg-sfx').onclick=()=>{
+    const next=!window.ELS_SFX_ENABLED();
+    window.ELS_SET_SFX(next);
+    if(next)window.ELS_PLAY_SFX('correct');
+  };
+  dlg.querySelector('#els-vg-tv')?.addEventListener('click',ev=>{
+    tvBig=!tvBig;
+    dlg.classList.toggle('els-vg-tv',tvBig);
+    ev.currentTarget.classList.toggle('active',tvBig);
+    ev.currentTarget.textContent=tvBig?'📺 Đang phóng to':'📺 Chiếu lớp';
+  });
+
+  function populateLessons(keepLesson=null){
+    if(selectedGroup==='all'){
+      const totalAll=getVocabWordsForSelection('all','all').length;
+      lessonSel.innerHTML=`<option value="all">📚 Tất cả 97 tiết (${totalAll} từ)</option>`;
+      lessonSel.disabled=true;
+      selectedLesson='all';
+      return;
+    }
+    const opts=getLessonOptionsForUnit(selectedGroup);
+    const unitTotal=getVocabWordsForSelection(selectedGroup,'all').length;
+    const isRev=Number(selectedGroup)>=13;
+    const allLbl=isRev?`📚 Cả bài Review (${unitTotal} từ)`:`📚 Cả Unit ${selectedGroup} (${unitTotal} từ)`;
+    const validIds=new Set(['all',...opts.map(o=>o.lesson)]);
+    selectedLesson=(keepLesson&&validIds.has(String(keepLesson)))?String(keepLesson):'all';
+    lessonSel.disabled=false;
+    lessonSel.innerHTML=`<option value="all"${selectedLesson==='all'?' selected':''}>${escHtml(allLbl)}</option>`
+      +opts.map(o=>`<option value="${o.lesson}"${selectedLesson===o.lesson?' selected':''}>${escHtml(o.label)}</option>`).join('');
+  }
+
+  function renderMode(){
+    try{window.speechSynthesis?.cancel();}catch{}
+    dlg.querySelectorAll('.els-vg-mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===activeMode));
+    const words=getVocabWordsForSelection(selectedGroup,selectedLesson);
+    const unitPool=getVocabWordsForSelection(selectedGroup,'all');
+    if(!words.length){
+      stageEl.innerHTML='<p style="text-align:center;color:#5a6965">Chưa có dữ liệu từ vựng cho mục này.</p>';
+      return;
+    }
+    if(activeMode==='flashcard')renderFlashcards(words);
+    else if(activeMode==='match')renderMatchGame(words);
+    else if(activeMode==='scramble')renderScrambleGame(words);
+    else renderListenTF(words,unitPool);
+  }
+
+  /* --- MODE 1: FLASHCARD 2 MẶT --- */
+  let fcOnlyUnmastered=false;
+  function renderFlashcards(allWords){
+    const mMap=getMasteredMap();
+    let deck=fcOnlyUnmastered?allWords.filter(x=>!mMap[x.w.toLowerCase()]):[...allWords];
+    if(!deck.length){fcOnlyUnmastered=false;deck=[...allWords];}
+    let idx=0,flipped=false;
+
+    function draw(){
+      const item=deck[idx];
+      const isKnown=!!getMasteredMap()[item.w.toLowerCase()];
+      const curMastered=allWords.filter(x=>getMasteredMap()[x.w.toLowerCase()]).length;
+      const scopeHint=selectedLesson!=='all'?(lessonSel.options[lessonSel.selectedIndex]?.textContent||''):`Kho đang chọn: ${allWords.length} từ`;
+      stageEl.innerHTML=`
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:13.5px;color:#48615c">
+          <span><strong>Thẻ ${idx+1}/${deck.length}</strong>${!isTeacher?` · Đã thuộc: <strong style="color:#15803d">${curMastered}/${allWords.length}</strong>`:` · ${escHtml(scopeHint)}`}</span>
+          ${!isTeacher?`<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-weight:600">
+            <input id="els-fc-filter" type="checkbox"${fcOnlyUnmastered?' checked':''}> Chỉ xem từ chưa thuộc
+          </label>`:''}
+        </div>
+        <div id="els-fc-card" class="els-fc-card${flipped?' flipped':''}" role="button" tabindex="0">
+          ${!flipped?`
+            <div class="els-fc-pos">${escHtml(item.pos||'vocab')}</div>
+            <div class="els-fc-word">${escHtml(item.w)}</div>
+            ${item.ipa?`<div class="els-fc-ipa">${escHtml(item.ipa)}</div>`:''}
+            <div class="els-vg-audio-row">
+              <button type="button" id="els-fc-spk" class="els-vg-spk-btn">🔊 Nghe</button>
+              <button type="button" id="els-fc-slow" class="els-vg-spk-btn slow">🐢 Chậm (0.7x)</button>
+            </div>
+            <div class="els-fc-hint">👆 Chạm vào thẻ để lật xem nghĩa tiếng Việt</div>
+          `:`
+            <div class="els-fc-pos">${escHtml(item.w)} (${escHtml(item.pos||'vocab')})</div>
+            <div class="els-fc-vi">${escHtml(item.vi)}</div>
+            ${item.ipa?`<div class="els-fc-ipa">${escHtml(item.ipa)}</div>`:''}
+            ${item.forms?`<div class="els-fc-forms"><strong>Word forms:</strong> ${escHtml(item.forms)}</div>`:''}
+            <div class="els-vg-audio-row">
+              <button type="button" id="els-fc-spk" class="els-vg-spk-btn">🔊 Nghe</button>
+              <button type="button" id="els-fc-slow" class="els-vg-spk-btn slow">🐢 Chậm (0.7x)</button>
+            </div>
+            <div class="els-fc-hint">👆 Chạm lại để quay về mặt tiếng Anh</div>
+          `}
+        </div>
+        <div class="els-fc-nav">
+          <button type="button" id="els-fc-prev" class="els-v2-btn">‹ Trước</button>
+          ${!isTeacher?`<button type="button" id="els-fc-know" class="els-v2-btn${isKnown?' primary':''}">${isKnown?'✓ Đã thuộc từ này':'☆ Đánh dấu đã thuộc'}</button>`:`<button type="button" id="els-fc-flipbtn" class="els-v2-btn">${flipped?'🔄 Xem tiếng Anh':'🔄 Lật xem nghĩa'}</button>`}
+          <button type="button" id="els-fc-next" class="els-v2-btn primary">Sau ›</button>
+        </div>`;
+
+      stageEl.querySelector('#els-fc-filter')?.addEventListener('change',ev=>{
+        fcOnlyUnmastered=ev.target.checked;
+        renderFlashcards(allWords);
+      });
+      const card=stageEl.querySelector('#els-fc-card');
+      card.onclick=()=>{flipped=!flipped;window.ELS_PLAY_SFX('tap');draw();};
+      stageEl.querySelector('#els-fc-flipbtn')?.addEventListener('click',()=>{flipped=!flipped;window.ELS_PLAY_SFX('tap');draw();});
+      stageEl.querySelector('#els-fc-spk').onclick=ev=>{ev.stopPropagation();window.ELS_SPEAK_EN(item.w,0.92,ev.currentTarget);};
+      stageEl.querySelector('#els-fc-slow').onclick=ev=>{ev.stopPropagation();window.ELS_SPEAK_EN(item.w,0.68,ev.currentTarget);};
+      stageEl.querySelector('#els-fc-prev').onclick=()=>{idx=(idx-1+deck.length)%deck.length;flipped=false;draw();};
+      stageEl.querySelector('#els-fc-next').onclick=()=>{idx=(idx+1)%deck.length;flipped=false;draw();};
+      stageEl.querySelector('#els-fc-know')?.addEventListener('click',()=>{
+        const m=getMasteredMap();
+        const k=item.w.toLowerCase();
+        if(m[k])delete m[k];else{m[k]=1;window.ELS_PLAY_SFX('correct');}
+        saveMasteredMap(m);
+        draw();
+      });
+    }
+    draw();
+  }
+
+  /* --- MODE 2: NỐI CẶP ANH - VIỆT --- */
+  function renderMatchGame(allWords){
+    const roundWords=shuffleArr(allWords).slice(0,Math.min(5,allWords.length));
+    const leftList=shuffleArr(roundWords);
+    const rightList=shuffleArr(roundWords);
+    let pickLeft=null,pickRight=null,matched=new Set(),mistakes=0;
+
+    function draw(){
+      const total=roundWords.length;
+      const done=matched.size;
+      stageEl.innerHTML=`
+        <div class="els-quiz-segs-wrap">
+          <div class="els-quiz-segs">${roundWords.map((_,i)=>`<span class="els-quiz-seg${i<done?' ok':''}"></span>`).join('')}</div>
+          <span class="els-quiz-seg-badge">${done}/${total} cặp</span>
+        </div>
+        <p style="margin:0 0 8px;text-align:center;font-size:14px;color:#4f635e;font-weight:600">Chạm một từ tiếng Anh bên trái, rồi chạm nghĩa tiếng Việt đúng bên phải</p>
+        ${done===total?`
+          <div style="text-align:center;padding:18px;background:#e7f7ef;border:1px solid #a3dfc1;border-radius:14px;margin-bottom:12px">
+            <div style="font-size:20px;font-weight:800;color:#115e3b;margin-bottom:6px">🎉 Hoàn thành xuất sắc ${total}/${total} cặp!</div>
+            <div style="font-size:13.5px;color:#294943;margin-bottom:12px">${mistakes===0?'Không sai lần nào — tuyệt đỉnh!':'Số lần chọn nhầm: '+mistakes}</div>
+            <button type="button" id="els-mt-again" class="els-v2-btn primary">▶ Chơi lượt mới</button>
+          </div>
+        `:''}
+        <div class="els-match-grid">
+          <div class="els-match-col" id="els-mt-left">
+            ${leftList.map((it,i)=>{
+              const isDone=matched.has(it.w);
+              const isSel=pickLeft===i;
+              return `<button type="button" class="els-match-item${isDone?' matched':''}${isSel?' selected':''}" data-li="${i}"${isDone?' disabled':''}><span>🔊</span><span>${escHtml(it.w)}</span></button>`;
+            }).join('')}
+          </div>
+          <div class="els-match-col" id="els-mt-right">
+            ${rightList.map((it,i)=>{
+              const isDone=matched.has(it.w);
+              const isSel=pickRight===i;
+              return `<button type="button" class="els-match-item${isDone?' matched':''}${isSel?' selected':''}" data-ri="${i}"${isDone?' disabled':''}>${escHtml(it.vi)}</button>`;
+            }).join('')}
+          </div>
+        </div>`;
+
+      stageEl.querySelector('#els-mt-again')?.addEventListener('click',()=>renderMatchGame(allWords));
+
+      const tryCheck=()=>{
+        if(pickLeft===null||pickRight===null)return;
+        const lItem=leftList[pickLeft],rItem=rightList[pickRight];
+        if(lItem.w===rItem.w){
+          matched.add(lItem.w);
+          pickLeft=null;pickRight=null;
+          if(matched.size===roundWords.length){
+            window.ELS_PLAY_SFX('win');
+            window.ELS_FIREWORKS();
+          }else{
+            window.ELS_PLAY_SFX('correct');
+          }
+          draw();
+        }else{
+          mistakes++;
+          window.ELS_PLAY_SFX('wrong');
+          const lBtn=stageEl.querySelector(`[data-li="${pickLeft}"]`);
+          const rBtn=stageEl.querySelector(`[data-ri="${pickRight}"]`);
+          lBtn?.classList.add('shake');rBtn?.classList.add('shake');
+          pickLeft=null;pickRight=null;
+          setTimeout(()=>draw(),380);
+        }
+      };
+
+      stageEl.querySelectorAll('[data-li]').forEach(btn=>btn.onclick=()=>{
+        const i=Number(btn.dataset.li);
+        window.ELS_SPEAK_EN(leftList[i].w,0.92);
+        pickLeft=(pickLeft===i)?null:i;
+        draw();
+        tryCheck();
+      });
+      stageEl.querySelectorAll('[data-ri]').forEach(btn=>btn.onclick=()=>{
+        const i=Number(btn.dataset.ri);
+        pickRight=(pickRight===i)?null:i;
+        draw();
+        tryCheck();
+      });
+    }
+    draw();
+  }
+
+  /* --- MODE 3: XẾP CHỮ THÀNH TỪ --- */
+  function renderScrambleGame(allWords){
+    const eligible=allWords.filter(x=>{
+      const letters=x.w.replace(/[^A-Za-z]/g,'');
+      return letters.length>=3&&letters.length<=14&&/^[A-Za-z\s\-]+$/.test(x.w);
+    });
+    const basePool=eligible.length?eligible:allWords;
+    const pool=shuffleArr(basePool).slice(0,Math.min(6,basePool.length));
+    let qIdx=0,score=0,results=[];
+
+    function setupWord(){
+      if(qIdx>=pool.length){
+        const pct=Math.round(score*100/Math.max(1,pool.length));
+        if(pct>=80){window.ELS_PLAY_SFX('win');window.ELS_FIREWORKS();}
+        stageEl.innerHTML=`<div style="text-align:center;padding:20px">
+          <div style="font-size:24px;font-weight:850;color:#115e3b;margin-bottom:8px">🏆 Hoàn thành Xếp chữ: ${score}/${pool.length} từ (${pct}%)</div>
+          <p style="color:#4f635e;margin:0 0 14px">Luyện viết mặt chữ đều đặn giúp em nhớ chính tả chuẩn xác trong bài kiểm tra.</p>
+          <button type="button" id="els-scr-restart" class="els-v2-btn primary">▶ Chơi lượt mới</button>
+        </div>`;
+        stageEl.querySelector('#els-scr-restart').onclick=()=>renderScrambleGame(allWords);
+        return;
+      }
+      const item=pool[qIdx];
+      const targetChars=[...item.w].filter(c=>/[A-Za-z]/.test(c));
+      const targetLower=targetChars.join('').toLowerCase();
+      let tiles=shuffleArr(targetChars.map((ch,i)=>({id:i,ch:ch.toLowerCase()})));
+      if(tiles.map(t=>t.ch).join('')===targetLower&&tiles.length>1)tiles.reverse();
+      const picked=[];
+      let status='';
+
+      function drawWord(){
+        const curStr=picked.map(id=>tiles.find(t=>t.id===id)?.ch||'').join('');
+        let charPos=0;
+        const slotsHtml=[...item.w].map(ch=>{
+          if(!/[A-Za-z]/.test(ch))return `<span class="els-scr-space">${ch==='-'?'-':''}</span>`;
+          const filledCh=curStr[charPos]||'';
+          const myPos=charPos;
+          charPos++;
+          return `<button type="button" class="els-scr-slot${filledCh?' filled':''}${status?' '+status:''}" data-slot="${myPos}"${!filledCh||status==='ok'?' disabled':''}>${escHtml(filledCh)}</button>`;
+        }).join('');
+
+        stageEl.innerHTML=`
+          <div class="els-quiz-segs-wrap">
+            <div class="els-quiz-segs">${pool.map((_,i)=>`<span class="els-quiz-seg${results[i]==='ok'?' ok':results[i]==='bad'?' bad':i===qIdx?' current':''}"></span>`).join('')}</div>
+            <span class="els-quiz-seg-badge">${qIdx+1}/${pool.length}</span>
+          </div>
+          <div style="text-align:center">
+            <div style="font-size:13px;font-weight:700;color:#187e78;text-transform:uppercase;letter-spacing:.04em">Sắp xếp chữ cái thành từ đúng (${escHtml(item.pos||'vocab')})</div>
+            <div style="font-size:clamp(20px,3.6vw,26px);font-weight:800;color:#1a3532;margin:6px 0">${escHtml(item.vi)}</div>
+            <div class="els-vg-audio-row">
+              <button type="button" id="els-scr-spk" class="els-vg-spk-btn">🔊 Nghe</button>
+              <button type="button" id="els-scr-slow" class="els-vg-spk-btn slow">🐢 Chậm (0.7x)</button>
+            </div>
+          </div>
+          <div class="els-scr-slots">${slotsHtml}</div>
+          <div class="els-scr-tiles">
+            ${tiles.map(t=>`<button type="button" class="els-scr-tile${picked.includes(t.id)?' used':''}" data-tid="${t.id}">${escHtml(t.ch)}</button>`).join('')}
+          </div>
+          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button type="button" id="els-scr-del" class="els-v2-btn"${!picked.length||status==='ok'?' disabled':''}>↺ Xóa chữ cuối</button>
+            <button type="button" id="els-scr-hint" class="els-v2-btn"${status==='ok'?' disabled':''}>💡 Gợi ý 1 chữ</button>
+            ${status==='ok'?`<button type="button" id="els-scr-next" class="els-v2-btn primary">Từ tiếp theo →</button>`:`<button type="button" id="els-scr-skip" class="els-v2-btn">Xem đáp án</button>`}
+          </div>
+          ${status==='ok'?`<div style="text-align:center;margin-top:10px;font-weight:750;color:#15803d">✓ Chính xác: ${escHtml(item.w)}!</div>`:''}
+          ${status==='bad'?`<div style="text-align:center;margin-top:10px;font-weight:750;color:#b91c1c">✕ Chưa đúng chính tả — bấm "Xóa chữ cuối" để sửa lại nhé!</div>`:''}`;
+
+        stageEl.querySelector('#els-scr-spk').onclick=ev=>window.ELS_SPEAK_EN(item.w,0.92,ev.currentTarget);
+        stageEl.querySelector('#els-scr-slow').onclick=ev=>window.ELS_SPEAK_EN(item.w,0.68,ev.currentTarget);
+        stageEl.querySelector('#els-scr-del').onclick=()=>{
+          if(picked.length&&status!=='ok'){picked.pop();status='';drawWord();}
+        };
+        stageEl.querySelector('#els-scr-hint').onclick=()=>{
+          if(status==='ok')return;
+          status='';
+          while(picked.length){
+            const idxCheck=picked.length-1;
+            const ch=tiles.find(t=>t.id===picked[idxCheck])?.ch;
+            if(ch!==targetLower[idxCheck])picked.pop();
+            else break;
+          }
+          const nextNeeded=targetLower[picked.length];
+          const found=tiles.find(t=>t.ch===nextNeeded&&!picked.includes(t.id));
+          if(found)picked.push(found.id);
+          checkComplete();
+          drawWord();
+        };
+        stageEl.querySelector('#els-scr-skip')?.addEventListener('click',()=>{
+          results[qIdx]='bad';
+          window.ELS_PLAY_SFX('wrong');
+          picked.length=0;
+          targetLower.split('').forEach(ch=>{
+            const t=tiles.find(x=>x.ch===ch&&!picked.includes(x.id));
+            if(t)picked.push(t.id);
+          });
+          status='ok';
+          drawWord();
+        });
+        stageEl.querySelector('#els-scr-next')?.addEventListener('click',()=>{qIdx++;setupWord();});
+        stageEl.querySelectorAll('[data-tid]').forEach(btn=>btn.onclick=()=>{
+          if(status==='ok')return;
+          const id=Number(btn.dataset.tid);
+          if(picked.includes(id))return;
+          status='';
+          picked.push(id);
+          window.ELS_PLAY_SFX('tap');
+          checkComplete();
+          drawWord();
+        });
+        stageEl.querySelectorAll('[data-slot]').forEach(btn=>btn.onclick=()=>{
+          if(status==='ok')return;
+          const p=Number(btn.dataset.slot);
+          if(p<picked.length){picked.splice(p,1);status='';drawWord();}
+        });
+      }
+
+      function checkComplete(){
+        if(picked.length<targetChars.length)return;
+        const ans=picked.map(id=>tiles.find(t=>t.id===id)?.ch||'').join('');
+        if(ans===targetLower){
+          status='ok';
+          if(!results[qIdx]){results[qIdx]='ok';score++;}
+          window.ELS_PLAY_SFX('correct');
+          window.ELS_SPEAK_EN(item.w,0.92);
+        }else{
+          status='bad';
+          window.ELS_PLAY_SFX('wrong');
+        }
+      }
+
+      drawWord();
+    }
+    setupWord();
+  }
+
+  /* --- MODE 4: NGHE CHỌN ĐÚNG / SAI --- */
+  function renderListenTF(allWords,distractorPool){
+    const count=Math.min(8,allWords.length);
+    const chosen=shuffleArr(allWords).slice(0,count);
+    const poolForFalse=(distractorPool&&distractorPool.length>=allWords.length)?distractorPool:allWords;
+    const qs=chosen.map(item=>{
+      const isTrue=Math.random()<0.5||poolForFalse.length<2;
+      let shownVi=item.vi;
+      if(!isTrue){
+        const others=poolForFalse.filter(x=>x.w!==item.w&&x.vi!==item.vi);
+        shownVi=others.length?others[Math.floor(Math.random()*others.length)].vi:item.vi;
+      }
+      return {item,shownVi,isTrue:shownVi===item.vi};
+    });
+    let idx=0,score=0,marks=[],answered=null;
+
+    function draw(){
+      if(idx>=qs.length){
+        const pct=Math.round(score*100/Math.max(1,qs.length));
+        if(pct>=80){window.ELS_PLAY_SFX('win');window.ELS_FIREWORKS();}
+        stageEl.innerHTML=`<div style="text-align:center;padding:20px">
+          <div style="font-size:24px;font-weight:850;color:#115e3b;margin-bottom:8px">🎧 Kết quả Luyện nghe: ${score}/${qs.length} câu đúng (${pct}%)</div>
+          <p style="color:#4f635e;margin:0 0 14px">Nghe phản xạ nhanh giúp em nhận diện từ vựng tốt hơn trong bài nghe SGK.</p>
+          <button type="button" id="els-tf-again" class="els-v2-btn primary">▶ Chơi lượt mới</button>
+        </div>`;
+        stageEl.querySelector('#els-tf-again').onclick=()=>renderListenTF(allWords,distractorPool);
+        return;
+      }
+      const q=qs[idx];
+      const ok=answered!==null&&(answered===q.isTrue);
+      stageEl.innerHTML=`
+        <div class="els-quiz-segs-wrap">
+          <div class="els-quiz-segs">${qs.map((_,i)=>`<span class="els-quiz-seg${marks[i]==='ok'?' ok':marks[i]==='bad'?' bad':i===idx?' current':''}"></span>`).join('')}</div>
+          <span class="els-quiz-seg-badge">${idx+1}/${qs.length}</span>
+        </div>
+        <div style="text-align:center;font-size:14px;font-weight:700;color:#187e78">Nghe từ tiếng Anh rồi chọn nghĩa dưới đây là Đúng hay Sai</div>
+        <div class="els-vg-audio-row">
+          <button type="button" id="els-tf-spk" class="els-vg-spk-btn">🔊 Nghe</button>
+          <button type="button" id="els-tf-slow" class="els-vg-spk-btn slow">🐢 Chậm (0.7x)</button>
+        </div>
+        <div class="els-tf-meaning-box">“${escHtml(q.shownVi)}”</div>
+        <div class="els-tf-btns">
+          <button type="button" id="els-tf-yes" class="els-tf-btn yes${answered===true?(ok?' correct':' wrong'):(answered===false&&q.isTrue?' correct':'')}"${answered!==null?' disabled':''}>✓ Đúng</button>
+          <button type="button" id="els-tf-no" class="els-tf-btn no${answered===false?(ok?' correct':' wrong'):(answered===true&&!q.isTrue?' correct':'')}"${answered!==null?' disabled':''}>✕ Sai</button>
+        </div>
+        ${answered!==null?`
+          <div style="margin-top:12px;padding:11px 14px;border-radius:10px;background:${ok?'#ecfdf5':'#fef2f2'};border:1px solid ${ok?'#a7f3d0':'#fecaca'};color:${ok?'#166534':'#991b1b'};font-size:14.5px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <span><strong>${ok?'✓ Chính xác!':'✕ Chưa đúng!'}</strong> Từ vừa đọc là <strong>${escHtml(q.item.w)}</strong> (${escHtml(q.item.pos)}) = <strong>${escHtml(q.item.vi)}</strong></span>
+            <button type="button" id="els-tf-next" class="els-v2-btn primary">${idx+1<qs.length?'Câu tiếp →':'Xem kết quả'}</button>
+          </div>
+        `:''}`;
+
+      const spkBtn=stageEl.querySelector('#els-tf-spk');
+      spkBtn.onclick=()=>window.ELS_SPEAK_EN(q.item.w,0.92,spkBtn);
+      stageEl.querySelector('#els-tf-slow').onclick=ev=>window.ELS_SPEAK_EN(q.item.w,0.68,ev.currentTarget);
+      const answerWith=val=>{
+        if(answered!==null)return;
+        answered=val;
+        const isRight=(val===q.isTrue);
+        marks[idx]=isRight?'ok':'bad';
+        if(isRight){score++;window.ELS_PLAY_SFX('correct');}
+        else window.ELS_PLAY_SFX('wrong');
+        draw();
+      };
+      stageEl.querySelector('#els-tf-yes').onclick=()=>answerWith(true);
+      stageEl.querySelector('#els-tf-no').onclick=()=>answerWith(false);
+      stageEl.querySelector('#els-tf-next')?.addEventListener('click',()=>{idx++;answered=null;draw();});
+
+      if(answered===null){
+        setTimeout(()=>window.ELS_SPEAK_EN(q.item.w,0.92,spkBtn),160);
+      }
+    }
+    draw();
+  }
+
+  unitSel.onchange=()=>{
+    selectedGroup=unitSel.value;
+    populateLessons('all');
+    renderMode();
+  };
+  lessonSel.onchange=()=>{
+    selectedLesson=lessonSel.value;
+    renderMode();
+  };
+  dlg.querySelector('#els-vg-shuffle').onclick=()=>renderMode();
+  dlg.querySelectorAll('.els-vg-mode-btn').forEach(b=>b.onclick=()=>{
+    activeMode=b.dataset.mode;
+    renderMode();
+  });
+
+  populateLessons(selectedLesson);
+  renderMode();
+  dlg.showModal();
+};
+
+// Gắn nút 🎮 Luyện từ vựng trên Trang chủ + Thanh công cụ trong tiết học + Hồ sơ Học sinh + Phụ đề tiếng Việt thẻ Unit
+(function wireV14HomeAndToolbar(){
+  function attachClassroomVocabBtn(){
+    const nav=D.querySelector('#classroom .simple-nav');
+    if(!nav||nav.querySelector('#els-btn-vocab-game'))return;
+    const btn=D.createElement('button');
+    btn.id='els-btn-vocab-game';
+    btn.type='button';
+    btn.className='els-ttool';
+    btn.textContent='🎮 Từ vựng';
+    btn.title='Mở trò chơi & luyện từ vựng đúng theo Lesson đang mở (Thẻ lật · Nối cặp · Xếp chữ · Nghe Đúng/Sai)';
+    btn.onclick=()=>{
+      const cur=window.ELS_BRIDGE?.getCurrent?.();
+      window.ELS_OPEN_VOCAB_STUDIO(cur?.unit||'1',cur?.lesson||'all');
+    };
+    const toolsBtn=nav.querySelector('#learning-tools');
+    if(toolsBtn)toolsBtn.insertAdjacentElement('afterend',btn);
+    else nav.appendChild(btn);
+  }
+
+  let welcomeChecked=false;
+  const _origEnhanceHomeV14=window.ELS_ENHANCE_HOME;
+  window.ELS_ENHANCE_HOME=()=>{
+    _origEnhanceHomeV14?.();
+    attachClassroomVocabBtn();
+    const br=window.ELS_BRIDGE;
+    if(!br)return;
+    const root=D.getElementById('home-page');
+    if(!root)return;
+    const S=br.getState(),cfgAll=br.getConfig()||[];
+    const sem=S.semester||'hk1';
+    const cfgVis=cfgAll.filter(x=>sem==='all'||(x.semester||'hk1')===sem).sort((a,b)=>(a.order||a.n)-(b.order||b.n));
+
+    // 1. Nút 🎮 Trò chơi / Luyện từ vựng theo từng Lesson trên Trang chủ
+    const actRow=root.querySelector('.els-v2-actions');
+    if(actRow&&!actRow.querySelector('#els-btn-vocab-home')){
+      const bVocab=D.createElement('button');
+      bVocab.id='els-btn-vocab-home';
+      bVocab.type='button';
+      bVocab.className='els-v2-btn primary';
+      bVocab.style.background='#0f766e';
+      bVocab.textContent=br.ROLE==='teacher'?'🎮 Trò chơi từ vựng':'🎮 Luyện từ vựng theo Lesson';
+      bVocab.onclick=()=>{
+        if(br.ROLE==='teacher'){
+          const clsData=loadClasses();if(window.ELS_CLASSROOM)clsData.active=window.ELS_CLASSROOM.getActive();
+          const activeCls=clsData.list.find(c=>c.name===clsData.active)||clsData.list[0];if(activeCls&&S.last)Object.assign(activeCls,S.last);
+          window.ELS_OPEN_VOCAB_STUDIO(activeCls?.unit||S.last?.unit||'1',activeCls?.lesson||S.last?.lesson||'1');
+        }else{
+          window.ELS_OPEN_VOCAB_STUDIO(S.last?.unit||'1',S.last?.lesson||'1');
+        }
+      };
+      actRow.insertBefore(bVocab,actRow.firstChild);
+    }
+
+    // 2. Phụ đề tiếng Việt gọn trên từng thẻ Unit
+    const cards=root.querySelectorAll('#home-page .unit');
+    cards.forEach((card,idx)=>{
+      const u=cfgVis[idx];
+      if(!u||card.querySelector('.els-unit-vi-sub'))return;
+      const vi=UNIT_VI_SUBTITLES[u.n];
+      if(!vi)return;
+      const h=card.querySelector('h2,h3');
+      if(h){
+        const sub=D.createElement('div');
+        sub.className='els-unit-vi-sub';
+        sub.textContent=vi;
+        h.insertAdjacentElement('afterend',sub);
+      }
+    });
+
+    // 3. Thanh hồ sơ gọn đầu trang Học sinh + Khung chào lần đầu (CHỈ ở cổng Học sinh)
+    if(br.ROLE==='student'){
+      root.querySelectorAll('.els-stu-profile-bar').forEach(x=>x.remove());
+      const bar=D.createElement('div');
+      bar.className='els-stu-profile-bar';
+      const hasName=!!String(S.name||'').trim();
+      const hasCls=!!String(S.className||'').trim();
+      const initial=(hasName?String(S.name).trim().split(/\s+/).pop()[0]:'E').toUpperCase();
+      bar.innerHTML=`<div class="els-stu-profile-info">
+          <span class="els-stu-avatar">${initial}</span>
+          <div>
+            <div style="font-weight:800;font-size:15.5px">${hasName?String(S.name).replace(/</g,'&lt;'):'Chưa nhập họ tên'} ${hasCls?`<span style="color:#187e78">· Lớp ${String(S.className).replace(/</g,'&lt;')}</span>`:''}</div>
+            <div style="font-size:12.5px;color:#526964">${hasName&&hasCls?'Thông tin tự động điền khi nộp bài Google Sheets & báo cáo Zalo':'Nhập Tên & Lớp 1 lần để lưu tiến độ và nộp bài nhanh'}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" id="els-stu-edit-btn" class="els-v2-btn" style="padding:7px 13px;font-size:13.5px">${hasName&&hasCls?'✏️ Đổi tên':'👤 Nhập tên & lớp'}</button>
+          <button type="button" id="els-stu-xfer-btn" class="els-v2-btn" style="padding:7px 12px;font-size:13px;background:#eef7f6;border-color:#9fc9be;color:#125c58" title="Sao chép mã tiến độ để chuyển từ điện thoại sang máy tính (hoặc ngược lại)">🔄 Chuyển máy / Mã tiến độ</button>
+        </div>`;
+      bar.querySelector('#els-stu-edit-btn').onclick=()=>openStudentProfileModal(false);
+      bar.querySelector('#els-stu-xfer-btn').onclick=()=>window.ELS_OPEN_PROGRESS_TRANSFER?.();
+      root.insertBefore(bar,root.firstChild);
+
+      // Hiện khung chào lần đầu nếu chưa có Tên/Lớp, chưa bỏ qua, và không mở thẳng bằng deep link
+      const classroom=D.getElementById('classroom');
+      const sp=new URLSearchParams(location.search);
+      const isDeepLink=sp.has('unit')||sp.has('u');
+      const skipped=(()=>{try{return sessionStorage.getItem('els7-welcome-skipped')==='1';}catch{return false;}})();
+      if(!welcomeChecked&&(!hasName||!hasCls)&&!skipped&&!isDeepLink&&classroom?.hidden){
+        welcomeChecked=true;
+        setTimeout(()=>openStudentProfileModal(true),220);
+      }
+    }
+  };
+  window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
+
+  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',attachClassroomVocabBtn);
+  else setTimeout(attachClassroomVocabBtn,80);
+})();
+
+
+/* ========== 22. KÉO THẢ VÀO ĐÚNG VỊ TRÍ CHỖ TRỐNG + CHUẨN HÓA CÂU ĐIỀN TỪ >= 2 CHỖ TRỐNG (V14.2) ========== */
+(function initDragDropAndMultiBlankPolish(){
+  const BOX_HEAD_RE=/\b(from the box|in the box|words? below|verbs? below|phrases? below|word bank)\b/i;
+
+  function makePlaceholder(count){
+    if(count===2)return 'first blank / second blank';
+    return Array.from({length:count},(_,i)=>'blank '+(i+1)).join(' / ');
+  }
+
+  function enhanceDoc(doc){
+    if(!doc||!doc.body)return;
+
+    if(!doc.getElementById('els-v142-dd-multi-style')){
+      const st=doc.createElement('style');
+      st.id='els-v142-dd-multi-style';
+      st.textContent=`
+        /* A. GHIM CỐ ĐỊNH MỌI KHUNG TỪ KÉO THẢ (HKI + HKII + Review 1–4) để không phải cuộn tìm từ */
+        html[data-els-layout="unit3"] body #screen .els-auto-wordbank,
+        html[data-els-layout="unit3"] body #screen .wordbank:not(.question .wordbank),
+        html[data-els-layout="unit3"] body #screen .meaning-word-bank,
+        html[data-els-layout="unit3"] body #screen .skills1-word-bank{
+          position:sticky !important;
+          top:var(--els-wb-top, var(--els-sticky-top, 52px)) !important;
+          z-index:14 !important;
+          display:flex !important;
+          flex-wrap:wrap !important;
+          align-items:center !important;
+          gap:7px 8px !important;
+          padding:8px 11px !important;
+          margin:6px 0 12px !important;
+          border-radius:10px !important;
+          background:#eef8f5 !important;
+          border:1.5px solid #9fd0c2 !important;
+          box-shadow:0 4px 12px rgba(16,62,58,0.11) !important;
+          max-height:28vh !important;
+          overflow-y:auto !important;
+          overscroll-behavior:contain !important;
+        }
+        /* Nếu khung từ nằm trong cột bài tập của lưới 2 cột (có bài đọc bên trái) vẫn ghim chuẩn */
+        html[data-els-layout="unit3"] body #screen .review-exercise-grid .wordbank{
+          position:sticky !important;
+          top:var(--els-wb-top, var(--els-sticky-top, 52px)) !important;
+          z-index:14 !important;
+        }
+        /* Không ghim wordbank nhỏ bên trong từng câu sắp xếp (ordering - Unit 11) và tránh cuộn 2 lớp ở Unit 4–5 (.g7-reference) */
+        html[data-els-layout="unit3"] body #screen .question .wordbank,
+        html[data-els-layout="unit3"] body #screen .g7-reference .skills1-word-bank{
+          position:static !important;
+          top:auto !important;
+          z-index:auto !important;
+          max-height:none !important;
+          overflow:visible !important;
+          box-shadow:none !important;
+          border:none !important;
+          background:transparent !important;
+          padding:4px 0 !important;
+          margin:2px 0 !important;
+        }
+        html[data-els-layout="unit3"] body #screen details.g7-reference:has(.skills1-word-bank){
+          position:sticky !important;
+          top:var(--els-wb-top, var(--els-sticky-top, 52px)) !important;
+          z-index:14 !important;
+          background:#eef8f5 !important;
+          border:1.5px solid #9fd0c2 !important;
+          border-radius:10px !important;
+          box-shadow:0 4px 12px rgba(16,62,58,0.11) !important;
+        }
+        #screen .wordbank:not(.question .wordbank) .token{
+          padding:5px 11px !important;
+          border-radius:8px !important;
+          border:1.5px solid #95bfb3 !important;
+          background:#ffffff !important;
+          color:#153d39 !important;
+          font-size:14.5px !important;
+          font-weight:700 !important;
+          box-shadow:0 2px 0 #c6ded7 !important;
+        }
+        #screen .wordbank:not(.question .wordbank) .token:hover{
+          border-color:#187e78 !important;
+          background:#f4fbf9 !important;
+          transform:translateY(-1px) !important;
+        }
+        #screen .wordbank:not(.question .wordbank) .token.selected{
+          background:#187e78 !important;
+          color:#ffffff !important;
+          border-color:#12635f !important;
+          box-shadow:0 2px 0 #0e4a47 !important;
+        }
+        #screen .els-wb-pin-hint{
+          width:100% !important;
+          font-family:"Segoe UI",system-ui,Arial,sans-serif !important;
+          font-size:12px !important;
+          font-weight:750 !important;
+          color:#12635f !important;
+          margin:0 0 2px !important;
+          line-height:1.25 !important;
+        }
+        #screen .els-auto-wb-hint{
+          width:100% !important;
+          font-size:12.5px !important;
+          font-weight:700 !important;
+          color:#12635f !important;
+          margin:0 0 2px !important;
+          line-height:1.3 !important;
+        }
+        #screen .els-auto-wordbank .token,
+        #screen .wordbank .token,
+        #screen .meaning-word-bank .token,
+        #screen .skills1-word-bank button{
+          cursor:grab !important;
+          user-select:none !important;
+          transition:transform .12s, background .15s, border-color .15s, box-shadow .15s !important;
+        }
+        #screen .els-auto-wordbank .token{
+          padding:6px 12px !important;
+          border-radius:8px !important;
+          border:1.5px solid #95bfb3 !important;
+          background:#ffffff !important;
+          color:#153d39 !important;
+          font-size:15px !important;
+          font-weight:700 !important;
+          box-shadow:0 2px 0 #c6ded7 !important;
+        }
+        #screen .els-auto-wordbank .token:hover{
+          border-color:#187e78 !important;
+          background:#f4fbf9 !important;
+          transform:translateY(-1px) !important;
+        }
+        #screen .els-auto-wordbank .token.selected{
+          background:#187e78 !important;
+          color:#ffffff !important;
+          border-color:#12635f !important;
+          box-shadow:0 2px 0 #0e4a47 !important;
+        }
+        #screen .els-auto-wordbank .token.used{
+          opacity:0.55 !important;
+          text-decoration:line-through !important;
+        }
+        #screen .els-drop-target{
+          border:1.5px dashed #187e78 !important;
+          background:#f7fcfb !important;
+          border-radius:7px !important;
+          transition:background .15s, border-color .15s, box-shadow .15s !important;
+        }
+        #screen input.bank-blank{
+          min-width:6.5ch !important;
+          max-width:min(100%,30ch) !important;
+          text-align:center !important;
+          font-weight:700 !important;
+          color:#145854 !important;
+          padding:2px 8px !important;
+          cursor:pointer !important;
+        }
+        #screen .els-drop-over{
+          background:#dcfce7 !important;
+          border:2px solid #16a34a !important;
+          box-shadow:0 0 0 3px rgba(22,163,74,0.22) !important;
+          transform:scale(1.02) !important;
+        }
+
+        /* B. Chuẩn hóa câu điền từ có >= 2 chỗ trống (giống Câu 5 trong hình) */
+        #screen .els-multi-entry-row{
+          display:flex !important;
+          align-items:center !important;
+          flex-wrap:wrap !important;
+          gap:8px 10px !important;
+          margin:8px 0 4px !important;
+          width:100% !important;
+        }
+        #screen .els-multi-entry-row input.els-multi-entry,
+        #screen .entry-line > input.els-multi-entry{
+          flex:1 1 320px !important;
+          width:auto !important;
+          min-width:220px !important;
+          max-width:100% !important;
+          padding:9px 13px !important;
+          border:1.5px solid #b5cbc5 !important;
+          border-radius:8px !important;
+          background:#ffffff !important;
+          color:#1c3330 !important;
+          font-size:clamp(16px,1.55vw,20px) !important;
+          line-height:1.35 !important;
+          box-sizing:border-box !important;
+        }
+        #screen .els-multi-entry-row input.els-multi-entry::placeholder{
+          color:#6b7e79 !important;
+          opacity:0.9 !important;
+        }
+        #screen .els-multi-entry-row input.els-multi-entry:focus{
+          outline:none !important;
+          border-color:#187e78 !important;
+          box-shadow:0 0 0 3px rgba(24,126,120,0.16) !important;
+        }
+        #screen .els-multi-entry-row input.els-multi-entry.correct{
+          border-color:#16a34a !important;
+          background:#ecfdf5 !important;
+          color:#166534 !important;
+          font-weight:700 !important;
+        }
+        #screen .els-multi-entry-row input.els-multi-entry.wrong{
+          border-color:#dc2626 !important;
+          background:#fef2f2 !important;
+          color:#991b1b !important;
+        }
+        #screen .els-multi-entry-row > button{
+          font-size:14.5px !important;
+          line-height:1.2 !important;
+          padding:7px 14px !important;
+          min-height:36px !important;
+          border-radius:8px !important;
+          font-weight:700 !important;
+        }
+        #screen .els-multi-entry-row > details.answer{
+          margin:0 !important;
+          display:inline-block !important;
+        }
+        #screen .els-multi-entry-row > details.answer > summary{
+          font-size:13.5px !important;
+          padding:5px 9px !important;
+          margin:0 !important;
+        }
+        #screen .els-hidden-native-blank{
+          display:none !important;
+        }
+      `;
+      (doc.head||doc.body).appendChild(st);
+    }
+
+    const panelSelectedWord=new WeakMap();
+
+    function autoSizeBankInput(inp){
+      if(!inp||!inp.classList.contains('bank-blank'))return;
+      const len=Math.max(6,Math.min(28,(inp.value||'').trim().length+3));
+      inp.style.width=len+'ch';
+    }
+
+    function setInputValueAndNotify(inp,val){
+      if(!inp)return;
+      inp.value=val;
+      inp.classList.remove('correct','wrong');
+      if(typeof inp.oninput==='function')inp.oninput();
+      inp.dispatchEvent(new Event('input',{bubbles:true}));
+      inp.dispatchEvent(new Event('change',{bubbles:true}));
+      autoSizeBankInput(inp);
+      window.ELS_PLAY_SFX?.('tap');
+    }
+
+    // 1. Nâng cấp các hộp từ tĩnh (VD: "pick up · clean · donate · recycle · help") trong bài điền từ có khung từ thành Word Bank kéo thả được
+    function upgradePlainWordBoxes(){
+      const root=doc.getElementById('screen');
+      if(!root)return;
+      root.querySelectorAll('.panel').forEach(panel=>{
+        if(panel.dataset.elsAutoWbChecked)return;
+        if(panel.querySelector('.wordbank,.meaning-word-bank,.skills1-word-bank,.els-auto-wordbank'))return;
+        const head=panel.querySelector(':scope > h2, :scope > h3, :scope > h4');
+        if(!head||!BOX_HEAD_RE.test(head.textContent||''))return;
+        if(!panel.querySelector('.question input[type="text"], .question input.entry, .question input.year-inline'))return;
+
+        const directPs=[...panel.querySelectorAll(':scope > p')];
+        const boxP=directPs.find(p=>{
+          const t=(p.textContent||'').trim();
+          if(!t.includes('·')||t.length>220)return false;
+          if(/→|Track|SGK|Aim:|Example:|Teacher \/ Student/i.test(t))return false;
+          const parts=t.split(/\s*·\s*/).map(x=>x.trim()).filter(Boolean);
+          return parts.length>=3&&parts.length<=12&&parts.every(x=>x.length<=36);
+        });
+        panel.dataset.elsAutoWbChecked='1';
+        if(!boxP)return;
+
+        const words=boxP.textContent.split(/\s*·\s*/).map(x=>x.trim()).filter(Boolean);
+        const wb=doc.createElement('div');
+        wb.className='els-auto-wordbank no-print';
+        const hint=doc.createElement('div');
+        hint.className='els-auto-wb-hint';
+        hint.textContent='🖐 Kéo từ thả vào chỗ trống (hoặc bấm chọn từ rồi bấm vào ô trống):';
+        wb.appendChild(hint);
+
+        const refreshTokens=()=>{
+          const sel=panelSelectedWord.get(panel)||null;
+          const vals=[...panel.querySelectorAll('.question input')].map(i=>(i.value||'').trim().toLowerCase());
+          wb.querySelectorAll('.token').forEach(b=>{
+            const w=b.dataset.word||'';
+            b.classList.toggle('selected',sel===w);
+            b.classList.toggle('used',vals.includes(w.toLowerCase()));
+          });
+        };
+
+        words.forEach(w=>{
+          const b=doc.createElement('button');
+          b.type='button';
+          b.className='token';
+          b.dataset.word=w;
+          b.textContent=w;
+          b.draggable=true;
+          b.title='Kéo hoặc bấm để thả "'+w+'" vào chỗ trống';
+          b.addEventListener('dragstart',ev=>{
+            panelSelectedWord.set(panel,w);
+            ev.dataTransfer?.setData('text/plain',w);
+            refreshTokens();
+          });
+          b.addEventListener('click',()=>{
+            const cur=panelSelectedWord.get(panel);
+            panelSelectedWord.set(panel,cur===w?null:w);
+            refreshTokens();
+          });
+          wb.appendChild(b);
+        });
+
+        boxP.replaceWith(wb);
+        panel._elsRefreshAutoWb=refreshTokens;
+        refreshTokens();
+      });
+    }
+
+    // 2. Nâng cấp cảm giác kéo-thả trực tiếp vào vị trí chỗ trống cho MỌI bài kéo thả
+    function enhanceDragDropTargets(){
+      const root=doc.getElementById('screen');
+      if(!root)return;
+
+      // Highlight vùng thả khi kéo qua bất kỳ drop target nào
+      // Gắn dòng hướng dẫn ngắn trên các khung từ kéo thả gốc (HKII / Review) đang được ghim
+      root.querySelectorAll('.wordbank:not(.question .wordbank), .meaning-word-bank').forEach(wb=>{
+        if(wb.querySelector('.els-wb-pin-hint'))return;
+        const h=doc.createElement('div');
+        h.className='els-wb-pin-hint no-print';
+        h.textContent='📌 Từ gợi ý đã ghim — kéo thả vào chỗ trống (hoặc bấm chọn từ rồi bấm vào ô):';
+        wb.insertBefore(h,wb.firstChild);
+      });
+
+      const dropSelectors='.meaning-drop-target, .skills1-drop-list button, .sort-drop, .matching-row button, input.bank-blank, .wordbank ~ .question input.entry, .wordbank ~ .question input.inline-blank, .wordbank ~ table td button, .els-auto-wordbank ~ .question input.entry, .els-auto-wordbank ~ .question input.year-inline';
+      root.querySelectorAll(dropSelectors).forEach(target=>{
+        target.classList.add('els-drop-target');
+        if(target.tagName==='INPUT'&&target.classList.contains('bank-blank'))autoSizeBankInput(target);
+        if(target.dataset.elsDropEnhanced)return;
+        target.dataset.elsDropEnhanced='1';
+
+        target.addEventListener('dragenter',ev=>{
+          ev.preventDefault();
+          target.classList.add('els-drop-over');
+        });
+        target.addEventListener('dragover',ev=>{
+          ev.preventDefault();
+          target.classList.add('els-drop-over');
+        });
+        target.addEventListener('dragleave',()=>{
+          target.classList.remove('els-drop-over');
+        });
+        target.addEventListener('drop',ev=>{
+          target.classList.remove('els-drop-over');
+          const panel=target.closest('.panel');
+          // Với auto-wordbank (Unit 1/3/6) hoặc input.year-inline nằm trong panel có wordbank
+          if(panel&&panel.querySelector('.els-auto-wordbank')&&target.tagName==='INPUT'){
+            ev.preventDefault();
+            const w=(ev.dataTransfer?.getData('text/plain')||panelSelectedWord.get(panel)||'').trim();
+            if(w){
+              setInputValueAndNotify(target,w);
+              panelSelectedWord.set(panel,null);
+              panel._elsRefreshAutoWb?.();
+            }
+          }else if(target.tagName==='INPUT'&&target.classList.contains('bank-blank')){
+            setTimeout(()=>{autoSizeBankInput(target);window.ELS_PLAY_SFX?.('tap');},10);
+          }
+        });
+
+        // Click vào ô trống trong auto-wordbank để đặt từ đang chọn
+        if(target.tagName==='INPUT'){
+          const panel=target.closest('.panel');
+          if(panel&&panel.querySelector('.els-auto-wordbank')){
+            target.addEventListener('click',()=>{
+              const sel=panelSelectedWord.get(panel);
+              if(sel){
+                setInputValueAndNotify(target,sel);
+                panelSelectedWord.set(panel,null);
+                panel._elsRefreshAutoWb?.();
+              }
+            });
+            target.addEventListener('input',()=>panel._elsRefreshAutoWb?.());
+          }
+          // Với input.bank-blank (Units 7-12): bấm vào ô đã điền khi không chọn token mới sẽ xóa nhanh để chọn lại
+          if(target.classList.contains('bank-blank')){
+            target.title='Kéo từ thả vào đây, hoặc bấm chọn từ trên khung rồi bấm vào đây (bấm lại để xóa)';
+            target.addEventListener('click',()=>{
+              const hostPanel=target.closest('.panel');
+              const hasSel=!!hostPanel?.querySelector('.wordbank .token.selected');
+              if(!hasSel&&target.value.trim()){
+                setInputValueAndNotify(target,'');
+              }else{
+                setTimeout(()=>autoSizeBankInput(target),15);
+              }
+            });
+          }
+        }
+      });
+    }
+
+    // 3. Chuẩn hóa MỌI câu điền từ (KHÔNG phải kéo thả) có >= 2 chỗ trống thành 1 ô nhập rộng bên dưới giống Câu 5 trong hình
+    function isInsideDragExercise(q){
+      if(q.querySelector('.bank-blank,.meaning-drop-target,.skills1-drop-list'))return true;
+      const panel=q.closest('.panel');
+      if(!panel)return false;
+      return !!panel.querySelector('.wordbank,.meaning-word-bank,.skills1-word-bank,.els-auto-wordbank');
+    }
+
+    function normalizeMultiBlankTyping(){
+      const root=doc.getElementById('screen');
+      if(!root)return;
+
+      root.querySelectorAll('.question').forEach(q=>{
+        if(q.dataset.elsMultiNormalized==='1')return;
+        if(isInsideDragExercise(q))return;
+
+        // --- TRƯỜNG HỢP A: Engine HKI (yearInline với >= 2 input.year-inline[data-year-proxy="1"] + hidden input.year-aggregate) ---
+        const proxies=[...q.querySelectorAll('input.year-inline[data-year-proxy="1"]')];
+        const agg=q.querySelector('input.year-aggregate');
+        if(proxies.length>=2&&proxies.length<=3&&agg){
+          const prompt=q.querySelector('.prompt');
+          const controls=q.querySelector('.year-inline-controls');
+          if(!prompt||!controls)return;
+          q.dataset.elsMultiNormalized='1';
+
+          const n=proxies.length;
+          // Trả lại câu văn nguyên vẹn có ___ tại mỗi chỗ trống
+          controls.remove();
+          proxies.forEach(p=>p.replaceWith(doc.createTextNode('___')));
+          prompt.normalize();
+          prompt.classList.remove('year-inline-sentence');
+
+          // Khôi phục ô nhập gốc (agg) thành ô rộng đẹp nằm bên dưới câu hỏi
+          agg.type='text';
+          agg.hidden=false;
+          agg.removeAttribute('hidden');
+          agg.classList.remove('year-aggregate','year-inline');
+          agg.classList.add('entry','els-multi-entry');
+          agg.placeholder=makePlaceholder(n);
+          agg.setAttribute('aria-label','Điền '+n+' chỗ trống cách nhau bởi dấu /');
+
+          const row=doc.createElement('div');
+          row.className='entry-line els-multi-entry-row';
+          row.appendChild(agg);
+
+          // Đưa nút Check và feedback từ controls sang ngay bên phải ô nhập
+          [...controls.children].forEach(ch=>{
+            if(ch===agg)return;
+            if(ch.tagName==='LABEL'&&!ch.querySelector('input:not([type="hidden"]),select,textarea'))return;
+            row.appendChild(ch);
+          });
+
+          // Đưa nút Show answer (details.answer) lên gọn ngay cùng hàng nếu có
+          const ansDet=q.querySelector(':scope > details.answer, details.answer');
+          if(ansDet&&!row.contains(ansDet))row.appendChild(ansDet);
+
+          prompt.insertAdjacentElement('afterend',row);
+          return;
+        }
+
+        // --- TRƯỜNG HỢP B: Engine HKII & Review (inline-sentence với >= 2 input.inline-blank không phải bank-blank) ---
+        const inlineBlanks=[...q.querySelectorAll('input.inline-blank:not(.bank-blank)')];
+        if(inlineBlanks.length>=2&&inlineBlanks.length<=3){
+          const prompt=q.querySelector('.prompt');
+          const controls=q.querySelector('.question-controls');
+          if(!prompt)return;
+          q.dataset.elsMultiNormalized='1';
+
+          const n=inlineBlanks.length;
+          if(controls)controls.remove();
+
+          // Giữ các input gốc (ẩn đi) để hàm check() và S.answers gốc hoạt động 100% chính xác
+          const hiddenBox=doc.createElement('span');
+          hiddenBox.className='els-hidden-native-blank';
+          hiddenBox.hidden=true;
+          inlineBlanks.forEach(inp=>{
+            inp.replaceWith(doc.createTextNode('___'));
+            hiddenBox.appendChild(inp);
+          });
+          prompt.normalize();
+          prompt.classList.remove('inline-sentence');
+          q.appendChild(hiddenBox);
+
+          // Tạo 1 ô nhập rộng duy nhất giống hệt Câu 5 trong hình
+          const combined=doc.createElement('input');
+          combined.type='text';
+          combined.className='entry els-multi-entry';
+          combined.autocomplete='off';
+          combined.spellcheck=false;
+          combined.placeholder=makePlaceholder(n);
+          combined.setAttribute('aria-label','Điền '+n+' chỗ trống cách nhau bởi dấu /');
+
+          const initVals=inlineBlanks.map(x=>(x.value||'').trim());
+          if(initVals.some(Boolean))combined.value=initVals.join(' / ');
+          if(inlineBlanks[0].classList.contains('correct'))combined.classList.add('correct');
+          else if(inlineBlanks[0].classList.contains('wrong'))combined.classList.add('wrong');
+
+          const syncToNative=()=>{
+            const raw=combined.value;
+            const parts=raw.split(/\s*\/\s*|\s*\.\.\.\s*/);
+            inlineBlanks.forEach((inp,i)=>{
+              inp.value=(parts[i]||'').trim();
+            });
+            combined.classList.remove('correct','wrong');
+            if(typeof inlineBlanks[0].oninput==='function')inlineBlanks[0].oninput();
+          };
+          const mirrorState=()=>{
+            combined.classList.toggle('correct',inlineBlanks[0].classList.contains('correct'));
+            combined.classList.toggle('wrong',inlineBlanks[0].classList.contains('wrong'));
+          };
+
+          combined.addEventListener('input',syncToNative);
+          const checkBtn=controls?.querySelector('button');
+          combined.addEventListener('keydown',ev=>{
+            if(ev.key==='Enter'){
+              ev.preventDefault();
+              syncToNative();
+              checkBtn?.click();
+              setTimeout(mirrorState,20);
+            }
+          });
+          if(checkBtn){
+            checkBtn.addEventListener('click',()=>{
+              syncToNative();
+              setTimeout(mirrorState,20);
+            });
+          }
+
+          const row=doc.createElement('div');
+          row.className='entry-line els-multi-entry-row';
+          row.appendChild(combined);
+          if(controls){
+            [...controls.children].forEach(ch=>row.appendChild(ch));
+          }
+          const ansDet=q.querySelector(':scope > details.answer, details.answer');
+          if(ansDet&&!row.contains(ansDet))row.appendChild(ansDet);
+
+          prompt.insertAdjacentElement('afterend',row);
+          return;
+        }
+
+        // --- TRƯỜNG HỢP C: Câu đã sẵn kiểu Câu 5 (có >= 2 '___' trong prompt + sẵn .entry-line) -> căn đều cùng hàng ---
+        const prompt=q.querySelector('.prompt');
+        const entryLine=q.querySelector('.entry-line');
+        const mainInput=entryLine?.querySelector('input.entry:not(.year-inline)');
+        if(prompt&&entryLine&&mainInput){
+          const blanks=(prompt.textContent||'').match(/_{2,}/g)||[];
+          if(blanks.length>=2&&blanks.length<=3){
+            q.dataset.elsMultiNormalized='1';
+            entryLine.classList.add('els-multi-entry-row');
+            mainInput.classList.add('els-multi-entry');
+            if(!mainInput.placeholder||mainInput.placeholder==='Your answer'){
+              mainInput.placeholder=makePlaceholder(blanks.length);
+            }
+            const ansDet=q.querySelector(':scope > details.answer');
+            if(ansDet&&!entryLine.contains(ansDet))entryLine.appendChild(ansDet);
+          }
+        }
+      });
+    }
+
+    function runAll(){
+      upgradePlainWordBoxes();
+      normalizeMultiBlankTyping();
+      enhanceDragDropTargets();
+    }
+
+    runAll();
+    if(!doc.body.dataset.elsV142Obs){
+      doc.body.dataset.elsV142Obs='1';
+      let raf=false;
+      const mo=new MutationObserver(()=>{
+        if(raf)return;
+        raf=true;
+        requestAnimationFrame(()=>{raf=false;runAll();});
+      });
+      mo.observe(doc.body,{childList:true,subtree:true});
+    }
+  }
+
+  registerLessonEnhancer(enhanceDoc);
+})();
+
+
+
+/* ========== 23. HIỂN THỊ NGÀY THỰC TẾ TRỰC TIẾP TRONG TIẾT HỌC & TRANG CHỦ + NÚT SỔ GHI NHẬN GV (V15) ========== */
+(function initAlwaysVisibleRealDate(){
+  function injectLessonLiveDate(doc){
+    if(!doc||!doc.body)return;
+    if(!doc.getElementById('els-v15-date-eval-style')){
+      const st=doc.createElement('style');
+      st.id='els-v15-date-eval-style';
+      st.textContent=`
+        .els-lesson-date-bar{
+          display:flex;align-items:center;justify-content:flex-end;
+          margin:0 0 8px;
+        }
+        .els-live-date-pill{
+          display:inline-flex !important;align-items:center !important;gap:6px !important;
+          padding:5px 13px !important;border-radius:999px !important;
+          border:1.5px solid #a7d5cb !important;
+          background:linear-gradient(135deg,#eef9f6,#fffdf7) !important;
+          color:#125652 !important;
+          font-family:"Segoe UI",system-ui,Arial,sans-serif !important;
+          font-size:15px !important;font-weight:800 !important;line-height:1.3 !important;
+          cursor:pointer !important;box-shadow:0 2px 8px rgba(18,86,82,0.08) !important;
+          white-space:nowrap !important;
+        }
+        .els-live-date-pill:hover{background:#e1f5f0 !important;border-color:#187e78 !important}
+        body.projecting .els-live-date-pill,
+        body.els-is-fullscreen .els-live-date-pill{
+          font-size:17px !important;padding:6px 15px !important;
+        }
+        /* Style cho bảng ghi bài chỉnh sửa trực tiếp trong Full Screen */
+        .els-board-date-btn{
+          align-self:flex-start !important;font-size:14.5px !important;
+          padding:3px 11px !important;background:rgba(255,255,255,.15) !important;
+          color:#fff !important;border-color:rgba(255,255,255,.35) !important;
+        }
+        .els-board-overlay.light .els-board-date-btn{
+          background:#fff !important;color:#125652 !important;border-color:#9fc9be !important;
+        }
+        .els-board-body.is-editing .els-board-card{
+          outline:2px dashed #f59e0b !important;
+          background:rgba(255,255,255,.11) !important;
+        }
+        .els-board-overlay.light .els-board-body.is-editing .els-board-card{
+          background:#fffef2 !important;
+        }
+        /* Style cho khung đánh giá HS trong Gọi tên (Full Screen) */
+        .els-pk-eval-box{
+          background:#f3faf8;border:1.5px solid #b5dad0;border-radius:11px;
+          padding:9px 10px;margin:0 0 9px;color:#1b3431;
+          font-family:"Segoe UI",system-ui,Arial,sans-serif;
+        }
+        .els-ev-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:4px 0}
+        .els-ev-lbl{font-size:12px;font-weight:750;color:#2c4d49;min-width:62px}
+        .els-ev-chip{
+          padding:3px 8px;border-radius:999px;border:1px solid #b9d2ca;
+          background:#fff;color:#24433f;font-size:12px;font-weight:700;cursor:pointer;
+        }
+        .els-ev-chip.active{background:#15803d;color:#fff;border-color:#166534}
+        .els-ev-chip.active.warn{background:#d97706;color:#fff;border-color:#b45309}
+        .els-ev-chip.active.bad{background:#dc2626;color:#fff;border-color:#b91c1c}
+        .els-ev-scope{padding:3px 8px;border-radius:999px;border:1px solid #a9cfc5;background:#fff;color:#185550;font-size:11.5px;font-weight:750;cursor:pointer}
+        .els-ev-scope.active{background:#187e78;color:#fff;border-color:#12635f}
+        .els-board-word{color:#ffd166;font-weight:800;margin-right:4px}
+        .els-board-overlay.light .els-board-word{color:#0f5e59}
+        .els-board-ipa{color:#93e5d7;font-weight:600;font-size:.9em}
+        .els-board-overlay.light .els-board-ipa{color:#2c6e68}
+        @media print{.els-lesson-date-bar{display:flex !important;}}
+      `;
+      (doc.head||doc.body).appendChild(st);
+    }
+
+    function placeDateBadge(){
+      const titleBox=doc.querySelector('#screen .classroom-title');
+      if(!titleBox)return;
+      if(titleBox.querySelector('.els-live-date-pill'))return;
+      const pill=doc.createElement('button');
+      pill.type='button';
+      pill.className='els-live-date-pill';
+      pill.textContent='📅 '+formatLiveDateLabel();
+      pill.title='Ngày thực tế chuẩn ghi bảng (bấm để bật/tắt kèm ngày Việt)';
+      pill.onclick=toggleDateDualMode;
+      const firstCol=titleBox.firstElementChild;
+      if(firstCol){
+        const row=doc.createElement('div');
+        row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px';
+        const eyebrow=firstCol.querySelector('.eyebrow');
+        if(eyebrow){
+          eyebrow.replaceWith(row);
+          row.append(eyebrow,pill);
+        }else{
+          row.append(pill);
+          firstCol.insertBefore(row,firstCol.firstChild);
+        }
+      }else{
+        titleBox.insertBefore(pill,titleBox.firstChild);
+      }
+    }
+
+    placeDateBadge();
+    if(!doc.body.dataset.elsDateObs){
+      doc.body.dataset.elsDateObs='1';
+      let raf=false;
+      new MutationObserver(()=>{
+        if(raf)return;raf=true;
+        requestAnimationFrame(()=>{raf=false;placeDateBadge();});
+      }).observe(doc.body,{childList:true,subtree:true});
+    }
+  }
+
+  registerLessonEnhancer(injectLessonLiveDate);
+
+  // Hiển thị ngày thực tế gọn trên Header trang chủ + nút 📊 Sổ ghi nhận ở trang chủ GV
+  const _origEnhanceV15=window.ELS_ENHANCE_HOME;
+  window.ELS_ENHANCE_HOME=()=>{
+    _origEnhanceV15?.();
+    const br=window.ELS_BRIDGE;
+    const hero=D.querySelector('#home-page .simple-hero');
+    if(hero&&!hero.querySelector('.els-live-date-pill')){
+      const pill=D.createElement('button');
+      pill.type='button';
+      pill.className='els-live-date-pill';
+      pill.style.marginBottom='8px';
+      pill.textContent='📅 '+formatLiveDateLabel();
+      pill.title='Ngày thực tế hôm nay (bấm để bật/tắt kèm ngày Việt)';
+      pill.onclick=toggleDateDualMode;
+      hero.insertBefore(pill,hero.firstChild);
+    }
+    if(br?.ROLE==='teacher'){
+      const actRow=D.querySelector('#home-page .els-v2-actions');
+      if(actRow&&!actRow.querySelector('#els-btn-log-home')){
+        const cnt=loadClassEvalLogs().filter(x=>x.isoDate===getIsoDateStr()).length;
+        const bLog=D.createElement('button');
+        bLog.id='els-btn-log-home';
+        bLog.type='button';
+        bLog.className='els-v2-btn';
+        bLog.textContent=`📊 Sổ ghi nhận HS${cnt?' ('+cnt+' hôm nay)':''}`;
+        bLog.onclick=()=>window.ELS_OPEN_CLASS_LOG('all');
+        actRow.appendChild(bLog);
+      }
+      if(actRow&&!actRow.querySelector('#els-btn-mysheet-home')){
+        const prof=getTeacherSheetProfile();
+        const bSh=D.createElement('button');
+        bSh.id='els-btn-mysheet-home';
+        bSh.type='button';
+        bSh.className='els-v2-btn';
+        bSh.style.cssText=prof?'background:#e7f7ef;border-color:#9ad9b8;color:#115e3b':'background:#eef7f6;border-color:#9fc9be;color:#125c58';
+        bSh.textContent=prof?'☁️ Mở Google Sheets của tôi':'Sổ Google Sheets';
+        bSh.onclick=()=>window.ELS_CONFIG_SHEETS();
+        actRow.appendChild(bSh);
+      }
+    }
+  };
+  window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
+})();
+
+
+
+/* ========== 24. BÚT GẠCH CHÂN / KHOANH TRÒN TRỰC TIẾP TRÊN MÀN HÌNH (HIGHLIGHT & DRAW · V15.2) ========== */
+(function initHighlightAndDrawTool(){
+  if(D.body.dataset.audience!=='teacher')return;
+
+  const COLORS=[
+    {id:'red',hex:'#dc2626',label:'Đỏ'},
+    {id:'yellow',hex:'#facc15',label:'Vàng dạ quang'},
+    {id:'blue',hex:'#2563eb',label:'Xanh dương'},
+    {id:'green',hex:'#16a34a',label:'Xanh lá'},
+    {id:'dark',hex:'#111827',label:'Đen'}
+  ];
+
+  let drawDoc=null,canvas=null,ctx=null,bar=null;
+  let tool='pen';
+  let color='#dc2626';
+  let passthrough=false;
+  let drawing=false;
+  let strokes=[];
+  let activeStroke=null;
+
+  function syncDrawButtons(isOpen){
+    const topBtn=D.getElementById('els-btn-draw');
+    if(topBtn){
+      topBtn.classList.toggle('active',!!isOpen);
+      topBtn.textContent=isOpen?'🖍️ Đang bật bút':'🖍️ Bút vẽ';
+    }
+    const idoc=getLessonDoc();
+    const fsBtn=idoc?.getElementById('els-fs-btn-draw');
+    if(fsBtn){
+      fsBtn.classList.toggle('active',!!isOpen);
+      fsBtn.textContent=isOpen?'🖍️ Tắt bút':'🖍️ Bút vẽ';
+    }
+  }
+
+  function redrawAll(){
+    if(!canvas||!ctx||!drawDoc)return;
+    const win=drawDoc.defaultView||window;
+    const dpr=Math.min(win.devicePixelRatio||1,2);
+    const w=win.innerWidth||drawDoc.documentElement.clientWidth||800;
+    const h=win.innerHeight||drawDoc.documentElement.clientHeight||600;
+    if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+      canvas.width=Math.round(w*dpr);
+      canvas.height=Math.round(h*dpr);
+      canvas.style.width=w+'px';
+      canvas.style.height=h+'px';
+    }
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    for(const s of strokes){
+      if(!s.points.length)continue;
+      ctx.save();
+      ctx.lineCap='round';
+      ctx.lineJoin='round';
+      ctx.strokeStyle=s.color;
+      ctx.lineWidth=s.width;
+      ctx.globalAlpha=s.alpha;
+      ctx.beginPath();
+      if(s.points.length===1){
+        ctx.arc(s.points[0].x,s.points[0].y,s.width/2,0,Math.PI*2);
+        ctx.fillStyle=s.color;
+        ctx.fill();
+      }else{
+        ctx.moveTo(s.points[0].x,s.points[0].y);
+        for(let i=1;i<s.points.length;i++){
+          ctx.lineTo(s.points[i].x,s.points[i].y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function closeDraw(){
+    drawing=false;activeStroke=null;strokes=[];passthrough=false;
+    if(drawDoc?.defaultView){
+      drawDoc.defaultView.removeEventListener('resize',redrawAll);
+    }
+    if(canvas){canvas.remove();canvas=null;ctx=null;}
+    if(bar){bar.remove();bar=null;}
+    drawDoc=null;
+    syncDrawButtons(false);
+  }
+
+  function injectDrawStyle(doc){
+    if(doc.getElementById('els-draw-tool-style'))return;
+    const st=doc.createElement('style');
+    st.id='els-draw-tool-style';
+    st.textContent=`
+      .els-draw-canvas{
+        position:fixed;inset:0;z-index:2147483635;
+        touch-action:none;cursor:crosshair;
+      }
+      .els-draw-canvas.passthrough{
+        pointer-events:none !important;cursor:default !important;
+      }
+      .els-draw-bar{
+        position:fixed;top:12px;left:50%;transform:translateX(-50%);
+        z-index:2147483639;
+        display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;
+        padding:6px 10px;border-radius:999px;
+        background:rgba(16,41,36,0.94);color:#fff;
+        border:1px solid rgba(255,255,255,0.22);
+        box-shadow:0 10px 28px rgba(0,0,0,0.32);
+        backdrop-filter:blur(6px);
+        font-family:"Segoe UI",system-ui,Arial,sans-serif;
+        max-width:calc(100vw - 24px);
+      }
+      .els-draw-bar button{
+        padding:5px 10px !important;border-radius:999px !important;
+        border:1px solid rgba(255,255,255,0.24) !important;
+        background:rgba(255,255,255,0.12) !important;color:#fff !important;
+        font:700 12.5px/1.2 "Segoe UI",system-ui,Arial,sans-serif !important;
+        cursor:pointer;white-space:nowrap;
+      }
+      .els-draw-bar button:hover{background:rgba(255,255,255,0.25) !important}
+      .els-draw-bar button.active{background:#f59e0b !important;color:#1b1b1b !important;border-color:#fbbf24 !important}
+      .els-draw-swatch{
+        width:22px !important;height:22px !important;padding:0 !important;
+        border-radius:50% !important;border:2px solid rgba(255,255,255,0.75) !important;
+        transition:transform .12s;
+      }
+      .els-draw-swatch.active{
+        transform:scale(1.22);border-color:#fff !important;
+        box-shadow:0 0 0 2px #f59e0b !important;
+      }
+      @media print{.els-draw-canvas,.els-draw-bar{display:none !important;}}
+    `;
+    (doc.head||doc.body).appendChild(st);
+  }
+
+  function openDraw(forceDoc){
+    const targetDoc=(forceDoc&&forceDoc.body)?forceDoc:(getLessonDoc()||D);
+    if(canvas&&drawDoc===targetDoc){
+      closeDraw();
+      return;
+    }
+    if(canvas)closeDraw();
+    drawDoc=targetDoc;
+    injectDrawStyle(drawDoc);
+
+    canvas=drawDoc.createElement('canvas');
+    canvas.className='els-draw-canvas no-print';
+    ctx=canvas.getContext('2d');
+    drawDoc.body.appendChild(canvas);
+
+    bar=drawDoc.createElement('div');
+    bar.className='els-draw-bar no-print';
+    bar.innerHTML=`
+      <button type="button" id="els-dr-pen" class="active" title="Bút vẽ khoanh tròn / gạch chân nét rõ">✏️ Bút</button>
+      <button type="button" id="els-dr-hi" title="Bút dạ quang tô sáng từ khóa">🖍️ Dạ quang</button>
+      <span style="display:inline-flex;align-items:center;gap:5px;padding:0 4px">
+        ${COLORS.map(c=>`<button type="button" class="els-draw-swatch${c.hex===color?' active':''}" data-col="${c.hex}" title="${c.label}" style="background:${c.hex} !important"></button>`).join('')}
+      </span>
+      <button type="button" id="els-dr-pass" title="Tạm tắt vẽ để cuộn trang hoặc bấm bài (vẫn giữ nét vẽ trên màn hình)">👆 Cuộn/Bấm</button>
+      <button type="button" id="els-dr-undo" title="Hoàn tác nét vừa vẽ">↩️ Hoàn tác</button>
+      <button type="button" id="els-dr-clear" title="Xóa sạch tất cả nét vẽ">🗑️ Xóa hết</button>
+      <button type="button" id="els-dr-close" style="background:#dc2626 !important;border-color:#ef4444 !important" title="Đóng bút vẽ (Esc)">✕ Đóng</button>
+    `;
+    drawDoc.body.appendChild(bar);
+
+    const bPen=bar.querySelector('#els-dr-pen');
+    const bHi=bar.querySelector('#els-dr-hi');
+    const bPass=bar.querySelector('#els-dr-pass');
+
+    function syncBarUI(){
+      bPen.classList.toggle('active',tool==='pen'&&!passthrough);
+      bHi.classList.toggle('active',tool==='highlighter'&&!passthrough);
+      bPass.classList.toggle('active',passthrough);
+      bPass.textContent=passthrough?'✏️ Vẽ tiếp':'👆 Cuộn/Bấm';
+      canvas.classList.toggle('passthrough',passthrough);
+      bar.querySelectorAll('.els-draw-swatch').forEach(sw=>{
+        sw.classList.toggle('active',sw.dataset.col===color);
+      });
+    }
+
+    bPen.onclick=()=>{tool='pen';passthrough=false;if(color==='#facc15')color='#dc2626';syncBarUI();};
+    bHi.onclick=()=>{tool='highlighter';passthrough=false;if(color==='#111827'||color==='#dc2626')color='#facc15';syncBarUI();};
+    bPass.onclick=()=>{passthrough=!passthrough;syncBarUI();};
+    bar.querySelectorAll('.els-draw-swatch').forEach(sw=>sw.onclick=()=>{
+      color=sw.dataset.col;
+      passthrough=false;
+      syncBarUI();
+    });
+    bar.querySelector('#els-dr-undo').onclick=()=>{strokes.pop();redrawAll();};
+    bar.querySelector('#els-dr-clear').onclick=()=>{strokes=[];redrawAll();};
+    bar.querySelector('#els-dr-close').onclick=closeDraw;
+
+    const getPt=(ev)=>{
+      const rect=canvas.getBoundingClientRect();
+      return {x:ev.clientX-rect.left,y:ev.clientY-rect.top};
+    };
+    canvas.addEventListener('pointerdown',ev=>{
+      if(passthrough)return;
+      if(ev.button!==undefined&&ev.button!==0&&ev.pointerType==='mouse')return;
+      ev.preventDefault();
+      canvas.setPointerCapture?.(ev.pointerId);
+      drawing=true;
+      activeStroke={
+        tool,
+        color,
+        width:tool==='highlighter'?22:4,
+        alpha:tool==='highlighter'?0.36:1,
+        points:[getPt(ev)]
+      };
+      strokes.push(activeStroke);
+      redrawAll();
+    });
+    canvas.addEventListener('pointermove',ev=>{
+      if(!drawing||!activeStroke||passthrough)return;
+      ev.preventDefault();
+      activeStroke.points.push(getPt(ev));
+      redrawAll();
+    });
+    const endDraw=()=>{drawing=false;activeStroke=null;};
+    canvas.addEventListener('pointerup',endDraw);
+    canvas.addEventListener('pointercancel',endDraw);
+
+    (drawDoc.defaultView||window).addEventListener('resize',redrawAll);
+    syncBarUI();
+    redrawAll();
+    syncDrawButtons(true);
+    window.ELS_TOAST('🖍️ Đã bật Bút vẽ! Kéo chuột để gạch chân / khoanh tròn, bấm "👆 Cuộn/Bấm" khi cần lướt trang.','info',3000);
+  }
+
+  window.ELS_TOGGLE_DRAW=openDraw;
+
+  function attachTopDrawBtn(){
+    const nav=D.querySelector('#classroom .simple-nav');
+    if(!nav||nav.querySelector('#els-btn-draw'))return;
+    const btn=D.createElement('button');
+    btn.id='els-btn-draw';
+    btn.type='button';
+    btn.className='els-ttool';
+    btn.textContent='🖍️ Bút vẽ';
+    btn.title='Bật bút gạch chân / khoanh tròn trực tiếp trên màn hình (Phím tắt: D)';
+    btn.onclick=()=>openDraw();
+    const boardBtn=nav.querySelector('#els-btn-board');
+    if(boardBtn)boardBtn.insertAdjacentElement('afterend',btn);
+    else nav.appendChild(btn);
+  }
+
+  window.addEventListener('keydown',ev=>{
+    if(D.getElementById('classroom')?.hidden)return;
+    const tag=(ev.target?.tagName||'').toLowerCase();
+    if(['input','textarea','select'].includes(tag)||ev.target?.isContentEditable)return;
+    if(ev.key==='Escape'&&canvas){closeDraw();return;}
+    if(!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&ev.key.toLowerCase()==='d'){
+      ev.preventDefault();
+      openDraw();
+    }
+  });
+
+  registerLessonEnhancer(()=>{
+    if(canvas&&drawDoc&&!drawDoc.body?.contains(canvas)){
+      closeDraw();
+    }
+  });
+
+  if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',()=>setTimeout(attachTopDrawBtn,80));
+  else setTimeout(attachTopDrawBtn,80);
+})();
+
+
+
+/* ========== 25. BỘ TRA IPA + MÃ QR OFFLINE + CHUYỂN TIẾN ĐỘ HS + GOM GỌN THANH CÔNG CỤ GV (V15.4) ========== */
+(function initV154Upgrades(){
+  const _ipaMap=new Map();
+  try{
+    Object.values(ELS_VOCAB_LESSONS||{}).forEach(rows=>{
+      (rows||[]).forEach(r=>{
+        const w=String(r[0]||'').trim().toLowerCase();
+        const ipa=String(r[3]||'').trim();
+        if(w&&ipa&&!_ipaMap.has(w))_ipaMap.set(w,ipa);
+      });
+    });
+  }catch{}
+  window.ELS_LOOKUP_IPA=(word)=>{
+    const k=String(word||'').trim().toLowerCase().replace(/[.,!?;:]+$/,'');
+    return _ipaMap.get(k)||_ipaMap.get(k.replace(/'/g,'’'))||'';
+  };
+
+  /* 25B. Bộ tạo mã QR chuẩn ISO/IEC 18004 (Byte mode, ECC L, Ver 1–14) — chạy 100% OFFLINE */
+  const QR_L_CAP=[0,17,32,53,78,106,134,154,192,230,271,321,367,425,458];
+  const QR_L_BLOCKS=[
+    null,
+    [[1,26,19]],[[1,44,34]],[[1,70,55]],[[1,100,80]],[[1,134,108]],
+    [[2,86,68]],[[2,98,78]],[[2,121,97]],[[2,146,116]],[[2,86,68],[2,87,69]],
+    [[4,101,81]],[[2,116,92],[2,117,93]],[[4,133,107]],[[3,145,115],[1,146,116]]
+  ];
+  const QR_ALIGN=[
+    [],[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],
+    [6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66]
+  ];
+  const GF_EXP=new Uint8Array(512),GF_LOG=new Uint8Array(256);
+  {let x=1;for(let i=0;i<255;i++){GF_EXP[i]=x;GF_LOG[x]=i;x<<=1;if(x&256)x^=0x11d;}for(let i=255;i<512;i++)GF_EXP[i]=GF_EXP[i-255];}
+  function gfMul(a,b){return (a&&b)?GF_EXP[GF_LOG[a]+GF_LOG[b]]:0;}
+  function rsGenPoly(deg){
+    let p=[1];
+    for(let i=0;i<deg;i++){
+      const np=new Array(p.length+1).fill(0);
+      for(let j=0;j<p.length;j++){np[j]^=p[j];np[j+1]^=gfMul(p[j],GF_EXP[i]);}
+      p=np;
+    }
+    return p;
+  }
+  function rsEncode(data,ecLen){
+    const gen=rsGenPoly(ecLen);
+    const out=new Uint8Array(data.length+ecLen);
+    out.set(data);
+    for(let i=0;i<data.length;i++){
+      const coef=out[i];
+      if(coef!==0){for(let j=0;j<gen.length;j++)out[i+j]^=gfMul(gen[j],coef);}
+    }
+    return out.slice(data.length);
+  }
+  function makeQrMatrix(text){
+    const bytes=new TextEncoder().encode(String(text||''));
+    let ver=1;
+    while(ver<=14&&bytes.length>QR_L_CAP[ver])ver++;
+    if(ver>14)ver=14;
+    const maxDataBytes=QR_L_BLOCKS[ver].reduce((s,[cnt,tot,dc])=>s+cnt*dc,0);
+    const payload=bytes.slice(0,QR_L_CAP[ver]);
+    const bits=[];
+    const pushBits=(val,len)=>{for(let i=len-1;i>=0;i--)bits.push((val>>i)&1);};
+    pushBits(0b0100,4);
+    pushBits(payload.length,ver<10?8:16);
+    for(const b of payload)pushBits(b,8);
+    const totalDataBits=maxDataBytes*8;
+    const term=Math.min(4,totalDataBits-bits.length);
+    for(let i=0;i<term;i++)bits.push(0);
+    while(bits.length%8!==0)bits.push(0);
+    const dataCw=[];
+    for(let i=0;i<bits.length;i+=8){
+      let b=0;for(let j=0;j<8;j++)b=(b<<1)|bits[i+j];
+      dataCw.push(b);
+    }
+    let padToggle=0;
+    while(dataCw.length<maxDataBytes){dataCw.push(padToggle?0x11:0xec);padToggle^=1;}
+    const blocks=[],ecs=[];
+    let offset=0;
+    for(const [cnt,tot,dc] of QR_L_BLOCKS[ver]){
+      const ecLen=tot-dc;
+      for(let c=0;c<cnt;c++){
+        const blk=dataCw.slice(offset,offset+dc);
+        offset+=dc;
+        blocks.push(blk);
+        ecs.push(rsEncode(blk,ecLen));
+      }
+    }
+    const finalCw=[];
+    const maxDc=Math.max(...blocks.map(b=>b.length));
+    for(let i=0;i<maxDc;i++)for(const b of blocks)if(i<b.length)finalCw.push(b[i]);
+    const maxEc=Math.max(...ecs.map(e=>e.length));
+    for(let i=0;i<maxEc;i++)for(const e of ecs)if(i<e.length)finalCw.push(e[i]);
+
+    const size=ver*4+17;
+    const mat=Array.from({length:size},()=>new Int8Array(size));
+    const func=Array.from({length:size},()=>new Uint8Array(size));
+    const setF=(r,c,v)=>{if(r>=0&&r<size&&c>=0&&c<size){mat[r][c]=v?1:0;func[r][c]=1;}};
+    const drawFinder=(r0,c0)=>{
+      for(let dr=-1;dr<=7;dr++)for(let dc=-1;dc<=7;dc++){
+        const r=r0+dr,c=c0+dc;
+        if(r<0||r>=size||c<0||c>=size)continue;
+        const on=(dr>=0&&dr<=6&&dc>=0&&dc<=6)&&(dr===0||dr===6||dc===0||dc===6||(dr>=2&&dr<=4&&dc>=2&&dc<=4));
+        setF(r,c,on?1:0);
+      }
+    };
+    drawFinder(0,0);drawFinder(0,size-7);drawFinder(size-7,0);
+    for(let i=8;i<size-8;i++){setF(6,i,(i&1)===0);setF(i,6,(i&1)===0);}
+    const ap=QR_ALIGN[ver];
+    for(let i=0;i<ap.length;i++)for(let j=0;j<ap.length;j++){
+      if((i===0&&j===0)||(i===0&&j===ap.length-1)||(i===ap.length-1&&j===0))continue;
+      const ar=ap[i],ac=ap[j];
+      for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++){
+        setF(ar+dr,ac+dc,Math.max(Math.abs(dr),Math.abs(dc))!==1);
+      }
+    }
+    for(let i=0;i<9;i++){if(!func[8][i])setF(8,i,0);if(!func[i][8])setF(i,8,0);}
+    for(let i=0;i<8;i++){setF(8,size-1-i,0);setF(size-1-i,8,0);}
+    setF(size-8,8,1);
+    if(ver>=7){
+      let rem=ver;
+      for(let i=0;i<12;i++)rem=(rem<<1)^(((rem>>11)&1)?0x1f25:0);
+      const vBits=(ver<<12)|rem;
+      for(let i=0;i<18;i++){
+        const bit=(vBits>>i)&1;
+        setF(Math.floor(i/3),size-11+(i%3),bit);
+        setF(size-11+(i%3),Math.floor(i/3),bit);
+      }
+    }
+    let bitIdx=0;
+    const totalStreamBits=finalCw.length*8;
+    for(let right=size-1;right>=1;right-=2){
+      if(right===6)right=5;
+      const upward=(((right+1)>>1)&1)===0;
+      for(let step=0;step<size;step++){
+        const r=upward?(size-1-step):step;
+        for(let j=0;j<2;j++){
+          const c=right-j;
+          if(func[r][c])continue;
+          let bit=0;
+          if(bitIdx<totalStreamBits){
+            bit=(finalCw[bitIdx>>3]>>(7-(bitIdx&7)))&1;
+            bitIdx++;
+          }
+          if(((r+c)&1)===0)bit^=1;
+          mat[r][c]=bit;
+        }
+      }
+    }
+    const fmt=0x77c4;
+    for(let i=0;i<6;i++)mat[8][i]=(fmt>>(14-i))&1;
+    mat[8][7]=(fmt>>8)&1;mat[8][8]=(fmt>>7)&1;mat[7][8]=(fmt>>6)&1;
+    for(let i=9;i<15;i++)mat[14-i][8]=(fmt>>(14-i))&1;
+    for(let i=0;i<8;i++)mat[size-1-i][8]=(fmt>>(14-i))&1;
+    for(let i=8;i<15;i++)mat[8][size-15+i]=(fmt>>(14-i))&1;
+    return mat;
+  }
+
+  window.ELS_DRAW_QR=(canvas,text,px=120)=>{
+    if(!canvas)return;
+    const mat=makeQrMatrix(text);
+    const n=mat.length,quiet=2,cells=n+quiet*2;
+    const scale=Math.max(2,Math.floor(px/cells));
+    const dim=cells*scale;
+    canvas.width=dim;canvas.height=dim;
+    const c2d=canvas.getContext('2d');
+    c2d.fillStyle='#ffffff';c2d.fillRect(0,0,dim,dim);
+    c2d.fillStyle='#102924';
+    for(let r=0;r<n;r++){
+      for(let c=0;c<n;c++){
+        if(mat[r][c])c2d.fillRect((c+quiet)*scale,(r+quiet)*scale,scale,scale);
+      }
+    }
+  };
+
+  /* 25C. Chuyển tiếp tiến trình học tập cho Học sinh (Xuất / Nhập mã tiến độ ngắn) */
+  function b64EncodeUnicode(str){
+    const bytes=new TextEncoder().encode(str);
+    let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));
+    return btoa(bin);
+  }
+  function b64DecodeUnicode(b64){
+    const bin=atob(b64);
+    const bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  window.ELS_OPEN_PROGRESS_TRANSFER=()=>{
+    const br=window.ELS_BRIDGE;
+    if(!br)return;
+    const S=br.getState();
+    const packObj={
+      v:1,
+      name:S.name||'',
+      className:S.className||'',
+      sessions:S.sessions||{},
+      quizzes:S.quizzes||{},
+      wrong:getWrongBank(),
+      mastered:getMasteredMap()
+    };
+    const codeStr='ELS7-'+b64EncodeUnicode(JSON.stringify(packObj));
+
+    const dlg=D.createElement('dialog');
+    dlg.className='els-v2-dlg';
+    dlg.style.maxWidth='560px';
+    dlg.innerHTML=`<div class="els-dlg-head">
+        <h3>🔄 Chuyển máy / Sao lưu mã tiến độ</h3>
+        <button type="button" class="els-dlg-close">×</button>
+      </div>
+      <div class="els-dlg-body">
+        <div style="background:#f3faf8;border:1.5px solid #b8dcd2;border-radius:12px;padding:12px 14px;margin-bottom:14px">
+          <strong style="font-size:14px;color:#125c58">1. Lấy mã tiến độ từ máy hiện tại</strong>
+          <p style="font-size:12.5px;color:#4f635e;margin:4px 0 8px">Sao chép mã dưới đây gửi vào Zalo cá nhân (Cloud của tôi), rồi dán sang điện thoại hoặc máy tính mới.</p>
+          <textarea id="els-tr-out" readonly style="width:100%;height:68px;padding:7px 9px;border:1px solid #b9cbc4;border-radius:8px;font-size:11.5px;font-family:monospace;box-sizing:border-box">${codeStr}</textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button type="button" id="els-tr-copy" class="els-v2-btn primary" style="padding:7px 12px;font-size:13px">📋 Chép mã tiến độ</button>
+            <button type="button" id="els-tr-dl" class="els-v2-btn" style="padding:7px 12px;font-size:13px">💾 Tải tệp sao lưu (.json)</button>
+          </div>
+        </div>
+        <div style="background:#fffdf7;border:1.5px solid #e2d5b5;border-radius:12px;padding:12px 14px">
+          <strong style="font-size:14px;color:#784a12">2. Khôi phục tiến độ trên máy mới</strong>
+          <p style="font-size:12.5px;color:#5a6965;margin:4px 0 8px">Dán mã bắt đầu bằng <code>ELS7-...</code> vào ô dưới rồi bấm Khôi phục.</p>
+          <textarea id="els-tr-in" placeholder="Dán mã tiến độ ELS7-... vào đây" style="width:100%;height:68px;padding:7px 9px;border:1px solid #d5c7a1;border-radius:8px;font-size:11.5px;font-family:monospace;box-sizing:border-box"></textarea>
+          <div id="els-tr-err" style="font-size:12.5px;color:#b91c1c;min-height:16px;margin-top:5px"></div>
+          <button type="button" id="els-tr-restore" class="els-v2-btn primary" style="margin-top:4px;padding:8px 14px;font-size:13.5px">📥 Khôi phục tiến độ ngay</button>
+        </div>
+      </div>`;
+    D.body.appendChild(dlg);
+    const closeDlg=()=>{dlg.close();dlg.remove();};
+    dlg.querySelector('.els-dlg-close').onclick=closeDlg;
+
+    dlg.querySelector('#els-tr-copy').onclick=async()=>{
+      if(await copyTextSafe(codeStr))window.ELS_TOAST('📋 Đã sao chép mã tiến độ! Em dán vào Zalo để chuyển sang máy khác nhé.','ok',3400);
+    };
+    dlg.querySelector('#els-tr-dl').onclick=()=>{
+      const blob=new Blob([JSON.stringify(packObj,null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob);
+      const a=D.createElement('a');
+      a.href=url;
+      a.download=`TienDo_TiengAnh7_${(S.name||'HocSinh').replace(/\s+/g,'_')}.json`;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1500);
+      window.ELS_TOAST('💾 Đã tải tệp sao lưu tiến độ!','ok',2600);
+    };
+    dlg.querySelector('#els-tr-restore').onclick=()=>{
+      const raw=(dlg.querySelector('#els-tr-in').value||'').trim();
+      const err=dlg.querySelector('#els-tr-err');
+      if(!raw){err.textContent='Em hãy dán mã tiến độ vào ô trên trước nhé.';return;}
+      try{
+        const obj=raw.startsWith('ELS7-')?JSON.parse(b64DecodeUnicode(raw.slice(5))):JSON.parse(raw);
+        if(!obj||typeof obj!=='object'||(!obj.sessions&&!obj.quizzes))throw new Error('Mã không hợp lệ');
+        if(obj.name)S.name=obj.name;
+        if(obj.className)S.className=obj.className;
+        if(obj.sessions)S.sessions={...(S.sessions||{}),...obj.sessions};
+        if(obj.quizzes)S.quizzes={...(S.quizzes||{}),...obj.quizzes};
+        br.save();
+        if(Array.isArray(obj.wrong))saveWrongBank(obj.wrong);
+        if(obj.mastered&&typeof obj.mastered==='object')saveMasteredMap(obj.mastered);
+        window.ELS_ENHANCE_HOME_V2_REFRESH?.();
+        window.ELS_PLAY_SFX?.('win');
+        window.ELS_TOAST('🎉 Đã khôi phục toàn bộ tiến độ, điểm số và từ vựng đã thuộc!','ok',3800);
+        closeDlg();
+      }catch{
+        err.textContent='Mã tiến độ chưa đúng hoặc bị thiếu ký tự. Em hãy sao chép lại đủ toàn bộ mã nhé.';
+      }
+    };
+    dlg.showModal();
+  };
+
+  /* 25D. Gom gọn thanh công cụ Giáo viên (⚙️ Tiện ích ▾) — mở tức thì 0ms, không lặp MutationObserver */
+  if(D.body.dataset.audience==='teacher'){
+    const SECONDARY_IDS=['learning-tools','export-lesson-button','els-btn-sheet-cfg','els-btn-copy-link','els-btn-vocab-game','els-btn-draw'];
+    let moreMenu=null;
+    let lastToggleTs=0;
+    let isMutatingNav=false;
+
+    function closeMoreMenu(){
+      if(moreMenu){moreMenu.remove();moreMenu=null;}
+      const b=D.getElementById('els-btn-more-tools');
+      if(b)b.setAttribute('aria-expanded','false');
+    }
+
+    function openMoreMenu(moreBtn){
+      closeOtherTeacherPops(closeMoreMenu);
+      moreMenu=D.createElement('div');
+      moreMenu.id='els-more-menu';
+      moreMenu.className='els-more-menu';
+      moreMenu.setAttribute('role','menu');
+
+      const items=[
+        {id:'els-btn-copy-link',label:'🔗 Chép link & Mã QR cho HS'},
+        {id:'els-btn-sheet-cfg',label:'☁️ Sổ Google Sheets & Đồng bộ'},
+        {id:'export-lesson-button',label:'📤 Xuất học liệu (Word / PDF / HTML)'},
+        {id:'els-btn-vocab-game',label:'Trò chơi từ vựng'},
+        {id:'els-btn-draw',label:'Bút vẽ'}
+      ];
+
+      items.forEach(it=>{
+        if(window.ELS_CLASSROOM?.mode!=='real'&&it.id==='els-btn-sheet-cfg')return;const src=D.getElementById(it.id);
+        if(!src)return;
+        const b=D.createElement('button');
+        b.type='button';
+        b.setAttribute('role','menuitem');
+        b.textContent=it.label;
+        const triggerItem=(ev)=>{
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeMoreMenu();
+          src.click();
+        };
+        b.addEventListener('click',triggerItem);
+        moreMenu.appendChild(b);
+      });
+
+      D.body.appendChild(moreMenu);
+      moreBtn.setAttribute('aria-expanded','true');
+      const rect=moreBtn.getBoundingClientRect();
+      const menuW=moreMenu.offsetWidth||265;
+      const leftPos=Math.max(10,Math.min(rect.right-menuW,window.innerWidth-menuW-10));
+      moreMenu.style.top=Math.round(rect.bottom+6)+'px';
+      moreMenu.style.left=Math.round(leftPos)+'px';
+      moreMenu.style.right='auto';
+      moreMenu.addEventListener('keydown',ev=>{const items=[...moreMenu.querySelectorAll('button')],idx=items.indexOf(D.activeElement);if(ev.key==='Escape'){ev.preventDefault();closeMoreMenu();moreBtn.focus();}else if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault();items[(idx+(ev.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}});
+      moreMenu.querySelector('button')?.focus({preventScroll:true});
+    }
+
+    function toggleMoreMenu(moreBtn){
+      const now=Date.now();
+      if(now-lastToggleTs<140)return;
+      lastToggleTs=now;
+      if(moreMenu){
+        closeMoreMenu();
+      }else{
+        openMoreMenu(moreBtn);
+      }
+    }
+
+    function compactTeacherToolbar(){
+      const nav=D.querySelector('#classroom .simple-nav');
+      if(!nav||isMutatingNav)return;
+      isMutatingNav=true;
+      try{
+        SECONDARY_IDS.forEach(id=>{
+          const el=D.getElementById(id);
+          if(el&&el.parentElement===nav&&!el.classList.contains('els-sec-tool-hidden')){
+            el.classList.add('els-sec-tool-hidden');
+          }
+        });
+        let moreBtn=D.getElementById('els-btn-more-tools');
+        if(!moreBtn){
+          moreBtn=D.createElement('button');
+          moreBtn.id='els-btn-more-tools';
+          moreBtn.type='button';
+          moreBtn.className='els-ttool';
+          moreBtn.setAttribute('aria-haspopup','menu');
+          moreBtn.setAttribute('aria-expanded','false');
+          moreBtn.textContent='⚙️ Tiện ích ▾';
+          moreBtn.title='Xuất học liệu, Sổ Google Sheets, Chép link & QR cho HS, Trò chơi, Bút vẽ';
+          moreBtn.addEventListener('click',ev=>{
+            ev.preventDefault();
+            ev.stopPropagation();
+            toggleMoreMenu(moreBtn);
+          });
+          nav.appendChild(moreBtn);
+        }else if(moreBtn.parentElement===nav&&nav.lastElementChild!==moreBtn){
+          nav.appendChild(moreBtn);
+        }
+      }finally{
+        isMutatingNav=false;
+      }
+    }
+
+    D.addEventListener('pointerdown',ev=>{
+      if(!moreMenu)return;
+      if(moreMenu.contains(ev.target))return;
+      if(ev.target?.closest?.('#els-btn-more-tools'))return;
+      closeMoreMenu();
+    },true);
+
+    window.addEventListener('blur',()=>{if(moreMenu)closeMoreMenu();});
+    window.addEventListener('resize',()=>{if(moreMenu)closeMoreMenu();});
+    registerPopCloser(closeMoreMenu);
+
+    const obsNav=()=>{
+      const nav=D.querySelector('#classroom .simple-nav');
+      if(!nav)return;
+      compactTeacherToolbar();
+      if(!nav.dataset.elsCompactObs){
+        nav.dataset.elsCompactObs='1';
+        new MutationObserver(()=>{
+          if(!isMutatingNav)compactTeacherToolbar();
+        }).observe(nav,{childList:true});
+      }
+    };
+    if(D.readyState==='loading')D.addEventListener('DOMContentLoaded',()=>setTimeout(obsNav,100));
+    else setTimeout(obsNav,100);
+  }
+})();
+
+
+// v15.7: narrow adapters; student pages never receive roster or classroom records.
+window.ELS_LEARNING_DATA=Object.freeze({
+ vocab:()=>structuredClone(ELS_VOCAB_LESSONS),
+ classes:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(loadClasses());},
+ rosters:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(loadAllClassRosters());},
+ logs:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(loadClassEvalLogs());}
+});
 })();
