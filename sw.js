@@ -1,5 +1,5 @@
-/* Service Worker – English Learning Studio 7 (Cả năm v15.9.1: Online + Offline Hybrid) */
-const CORE_CACHE = 'els7-core-v21-review';
+/* Service Worker – English Learning Studio 7 (Cả năm v16.0: Online + Offline Hybrid) */
+const CORE_CACHE = 'els7-core-v22-vocab';
 const MODULE_CACHE = 'els7-modules-v4-hub';
 
 const CORE_ASSETS = [
@@ -19,6 +19,8 @@ const CORE_ASSETS = [
   './he_thong/nang_cap_canam.css',
   './he_thong/nang_cap_canam.js',
   './he_thong/teacher-auth.js',
+  './he_thong/vocab16.js',
+  './he_thong/vocab16.css',
   './he_thong/export.js',
   './he_thong/jszip.min.js',
   './he_thong/PHAM_VI_VA_NGUON.json',

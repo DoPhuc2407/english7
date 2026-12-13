@@ -405,6 +405,17 @@ function teacherMode(){return D.body?.dataset.audience==='teacher'||window.ELS_B
 function getTeacherSession(){if(!teacherMode())return null;try{const o=JSON.parse(sessionStorage.getItem(TEACHER_SESSION_KEY)||'null');return o&&o.sheetId===getActiveSheetId()&&o.url===getSheetUrl()&&o.expiresAt>Date.now()?o:null;}catch{return null;}}
 function clearTeacherSession(){try{sessionStorage.removeItem(TEACHER_SESSION_KEY);}catch{}}
 function teacherCredentials(sid){const a=getTeacherSession();if(!a||a.sheetId!==sid)throw Error('AUTH_REQUIRED: Mở Sổ Sheets và xác minh Gmail trước khi đồng bộ.');return {teacherToken:a.teacherToken};}
+
+window.ELS_V16_IO=Object.freeze({
+ roster:cls=>teacherMode()&&window.ELS_TEACHER_AUTH?getRosterForClass(cls):'',
+ sid:()=>getActiveSheetId(),copy:s=>copyTextSafe(s),
+ teacher:data=>{
+  if(!teacherMode()||!window.ELS_TEACHER_AUTH||window.ELS_CLASSROOM?.mode!=='real'||data.sheetId!==getActiveSheetId())throw Error('Hãy mở đúng lớp và sổ của giáo viên.');
+  if(getSheetUrl()!==DEFAULT_SHEET_WEBHOOK)throw Error('Luyện từ dùng cổng chính thức của trường.');
+  return gatewayPost(getSheetUrl(),{...data,action:'vocab16',...teacherCredentials(data.sheetId)});
+ },
+ student:data=>gatewayPost(DEFAULT_SHEET_WEBHOOK,{...data,action:'vocab16'})
+});
 async function readGateway(url,opts){
   const ctrl=new AbortController(),tm=setTimeout(()=>ctrl.abort(),25000);
   try{const r=await fetch(url,{...opts,credentials:'omit',redirect:'follow',cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('HTTP '+r.status);const o=await r.json();if(o?.gatewayVersion!==6)throw Error('Cổng Google Sheets chưa triển khai bản v6. Không gửi dữ liệu.');return o;}
@@ -1524,6 +1535,9 @@ window.ELS_ENHANCE_HOME=()=>{
   bExam.textContent='📝 Đề ôn Giữa kỳ / Cuối kỳ';
   bExam.onclick=openReviewApps;
   actRow.append(bExam);
+  const vbtn=D.createElement('button');vbtn.className='els-v2-btn';vbtn.id='v16open';
+  vbtn.textContent=br.ROLE==='teacher'?'Phân tích học tập':'Luyện từ theo lớp';
+  vbtn.onclick=()=>window.ELS_V16.open();actRow.append(vbtn);
 
   // Chỉ hiển thị nút Luyện kho câu sai ở giao diện Học sinh (GV không cần kho câu sai)
   if(br.ROLE!=='teacher'){
@@ -5174,7 +5188,7 @@ window.ELS_OPEN_VOCAB_STUDIO=(initialUnitId=null,initialLessonId=null)=>{
       // Hiện khung chào lần đầu nếu chưa có Tên/Lớp, chưa bỏ qua, và không mở thẳng bằng deep link
       const classroom=D.getElementById('classroom');
       const sp=new URLSearchParams(location.search);
-      const isDeepLink=sp.has('unit')||sp.has('u');
+      const isDeepLink=location.hash.includes('v16=')||sp.has('unit')||sp.has('u');
       const skipped=(()=>{try{return sessionStorage.getItem('els7-welcome-skipped')==='1';}catch{return false;}})();
       if(!welcomeChecked&&(!hasName||!hasCls)&&!skipped&&!isDeepLink&&classroom?.hidden){
         welcomeChecked=true;
