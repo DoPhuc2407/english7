@@ -80,7 +80,7 @@ window.ELS_TEMPLATES=new Proxy({},{get:(_,k)=>window.ELS_MODULES[window.ELS_ACTI
 window.ELS_FILL_NATIVE=(T,blocks)=>T.native.replace(/@@BLOCK:([^@]+)@@/g,(_,id)=>JSON.stringify(blocks[id]||{}).replace(/</g,'\\u003c'));
 // Each generated HTML/SCORM page carries its own guards, including the inner lesson.
 // Leave the directory tiles in place: the native bridge uses their order to start a lesson.
-window.ELS_TASK_STYLE='<style id="assigned-portal">html body #home-page,html body #footer,html body #back-hk1,html body #home-button,html body #standalone,html body #lesson-switch,html body label:has(>#lesson-switch),html body #backup-button,html body #els-btn-vocab-game{display:none!important}#work-title:before{content:"Bài được giao · ";color:#116961}</style>';
+window.ELS_TASK_STYLE='<style id="assigned-portal">html body #home-page,html body #footer,html body #back-hk1,html body #home-button,html body #standalone,html body #lesson-switch,html body label:has(>#lesson-switch),html body #backup-button,html body #els-btn-vocab-game{display:none!important}</style>';
 function guardAssignment(lesson){
  const forbidden='#home,#teacher,#start,#u12-before,#launch-challenge,.outline-home,#lessonPicker,.lesson-picker';
  function other(button){
@@ -119,7 +119,7 @@ function guardAssignment(lesson){
 }
 window.ELS_LIMIT_LESSON=(source,lesson)=>{
  if(!Number.isInteger(lesson)||lesson<1||lesson>9)throw Error('Số tiết không hợp lệ.');
- const head='<style id="assigned-lesson">html body #screen .lesson-picker,html body :is(#teacher,#hero,#start,#directory,.lesson-directory,.revision-history,#lessons,#nav-title,#lessonPicker,.lesson-picker,.outline-home,#u12-before,#launch-challenge,[data-other-lesson]),body:not([data-view="lesson"]):not([data-view="weekly-practice"]) #screen{display:none!important}</style>'+
+ const head='<style id="assigned-lesson">html body #screen .classroom-title h1::after{content:"Bài được giao";display:inline-block;vertical-align:middle;white-space:nowrap;margin:3px 0 3px 12px;padding:5px 10px;border-radius:9px;background:#dff4eb;color:#0c584e;font:600 15px/1.3 system-ui;letter-spacing:normal;text-transform:none}html[data-els-layout] body #screen label.lesson-picker,html body #screen .classroom-title .lesson-picker,html body :is(#teacher,#hero,#start,#directory,.lesson-directory,.revision-history,#lessons,#nav-title,#lessonPicker,.lesson-picker,.outline-home,#u12-before,#launch-challenge,[data-other-lesson]),body:not([data-view="lesson"]):not([data-view="weekly-practice"]) #screen{display:none!important}</style>'+
    '<script>('+guardAssignment.toString()+')('+lesson+');<\/script>';
  // Units 4 and 5 switch views. Other units render from state.lesson or S.lesson.
  const view="if((view==='weekly-practice'?8:view)!=="+lesson+")return;";
