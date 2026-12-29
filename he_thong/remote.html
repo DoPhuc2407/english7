@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#124e50"><title>Điều khiển · English Learning Studio 7</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:590px;min-height:100dvh;background:#eff5f3;color:#163f40;font:16px/1.44 system-ui,-apple-system,sans-serif;padding:0 13px calc(100px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}header{padding:calc(16px + env(safe-area-inset-top)) 4px 11px;display:flex;align-items:center;gap:9px;font-weight:730;letter-spacing:-.35px;font-size:15px}
+header b{background:#145f5a;color:white;border-radius:12px;padding:8px 10px;letter-spacing:0}
+h1{font-size:25px;line-height:1.22;margin:9px 0 13px;letter-spacing:-.7px}h2{margin:0 0 10px;font-size:17px}p{margin:8px 0}small,.small{color:#4a6967;font-size:14px;line-height:1.5}
+button,select{font:inherit;font-weight:650;line-height:1.25;color:inherit;background:#fff;border:1px solid #c8dad6;border-radius:13px;min-width:0;min-height:47px;padding:10px 7px;touch-action:manipulation;cursor:pointer}
+button:active{transform:translateY(1px);background:#c4ede3}button:disabled,select:disabled{opacity:.47;cursor:default}
+button:focus-visible,select:focus-visible{outline:3px solid #4377ad}button.primary{background:#136c64;border-color:#136c64;color:white}button.cool{background:#e9f2ff;color:#234d76;border-color:#d4e1f5}
+button.warm{background:#fff0dc;color:#84471c;border-color:#f3dbbe}button[aria-pressed=true]{color:#075c53;background:#d7f4ea;border-color:#259586;box-shadow:inset 0 0 0 1px #259586}
+section,details{margin:0 0 12px;padding:15px;border:1px solid #d9e6e2;border-radius:19px;background:#fff;box-shadow:0 3px 9px #164e4205}
+#intro{padding:22px}#intro ol{padding-left:22px}li{padding-left:5px;margin:14px 0}summary{font-size:17px;font-weight:720;cursor:pointer}details[open] summary{margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.row{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+#hero{background:#104e50;color:white;border:none;padding:17px}#hero small{color:#d5f2eb}#mode{font-size:14px;background:#cff5e3;color:#10564d;border-radius:20px;padding:4px 9px;font-weight:700}
+#hero button,#hero select{color:#123f40}#hero select{width:100%;padding:9px;background:#fff}
+.wide{width:100%;margin-top:10px}#pending{font-size:36px;letter-spacing:7px;font-weight:780;text-align:center;color:#10675f}
+#clock{font-variant-numeric:tabular-nums;font-size:24px;font-weight:750}
+#foot{position:fixed;inset:auto 0 0;max-width:590px;margin:auto;background:#f9fcfb;box-shadow:0 -3px 19px #18454019;padding:10px 13px calc(11px + env(safe-area-inset-bottom));z-index:2}
+#foot button{font-size:17px;min-height:53px}#notice{display:block;text-align:center;font-weight:640;font-size:14px;color:#125c53}#notice:empty{display:none}
+#disconnect{margin-left:auto;min-height:37px;font-size:13px}#answers select,#question,#audio{width:100%}#question,#audio{margin-top:8px}
+#reply button,#part button{font-size:15px}#picker h2{margin-top:17px}select{max-width:100%}#network{color:#ccebe7}#network.off{color:#ffdbac}
+@media(max-width:370px){body{font-size:14px;padding-inline:8px}section,details{padding:12px}header{font-size:13px}h1{font-size:22px}#foot button{font-size:15px}}
+</style>
+</head><body data-remote="phone">
+<header><b>7</b> English Learning Studio <button id="disconnect" hidden>Ngắt</button></header>
+<section id="intro">
+<small>ĐIỀU KHIỂN TRÌNH CHIẾU</small>
+<h1 id="headline">Kết nối với laptop</h1>
+<p id="explain">Dùng điện thoại của giáo viên để điều khiển bài đang chiếu trên lớp.</p>
+<div id="pending"></div>
+<ol id="guide"><li>Mở một tiết trên laptop. Chọn <b>Diễn giả → Điện thoại → Tạo mã QR</b>.</li><li>Dùng camera điện thoại quét mã trên màn hình riêng của giáo viên. Mở liên kết rồi bấm <b>Kết nối</b>.</li><li>So sánh bốn số trên hai máy. Bấm <b>Đúng mã · Cho phép</b> trên laptop.</li></ol>
+<button class="primary wide" id="join" hidden>Kết nối</button>
+<p class="small">Hai máy cần Internet để ghép đôi qua PeerJS. Nên dùng cùng Wi-Fi. Học sinh không cần điện thoại.</p>
+</section>
+<main id="pad" hidden>
+<section id="hero">
+<div class="row"><span id="mode"></span><small id="network" role="status">Đã kết nối</small></div>
+<h1 id="title"></h1>
+<select id="step" aria-label="Chọn bước"></select>
+<div class="row"><small id="tab"></small><small id="classMode"></small></div>
+<div class="grid"><button id="live">Chiếu bài</button><button id="cover" class="warm">Che màn hình</button></div>
+</section>
+<section>
+<h2>Trên màn hình</h2>
+<div class="grid three"><button data-cmd="up">↑ Cuộn</button><button data-cmd="down">↓ Cuộn</button><button id="zoom" data-cmd="zoom">Phóng to</button></div>
+<select id="audio" aria-label="Chọn audio"></select>
+<div class="grid"><button class="cool" id="play">▶ Phát audio</button><button data-cmd="pause">Ⅱ Tạm dừng</button></div>
+</section>
+<section id="answers">
+<div class="row"><h2>Đáp án và bài mẫu</h2><small id="count"></small></div>
+<select id="answer" aria-label="Chọn đáp án hoặc bài mẫu"></select>
+<div class="grid"><button class="primary" id="reveal">Hiện đáp án</button><button id="hide" data-cmd="hide">Ẩn tất cả</button></div>
+</section>
+<section id="picker">
+<div class="row"><strong id="number">Gọi học sinh</strong><button class="primary" id="pick">Gọi tên</button></div>
+<p class="small" id="pickerHelp"></p>
+<div id="record" hidden><button class="wide" data-cmd="repeat">Hiện lại tên trên TV</button>
+<h2>Trả lời</h2><div class="grid" id="reply"></div>
+<h2>Tham gia</h2><div class="grid" id="part"></div>
+<button class="primary wide" id="save">Lưu ghi nhận</button></div>
+</section>
+<details><summary>Hẹn giờ</summary>
+<div class="row"><span id="clock"></span><button id="timerToggle" data-cmd="timerToggle">Tiếp tục</button><button data-cmd="timerEnd">Đặt lại</button></div>
+<div class="grid three" id="times"></div></details>
+<details><summary>Đánh dấu câu cần ôn</summary>
+<p class="small">Câu được đánh số theo thứ tự trong hoạt động. Bấm Tìm câu để xem trên laptop trước khi lưu.</p>
+<select id="question" aria-label="Câu cần ôn"></select>
+<div class="grid"><button id="locate">Tìm câu</button><button id="mark" class="primary">Lưu cần ôn</button></div></details>
+<details><summary>Đổi tiết</summary><p class="small">Màn hình lớp sẽ được che. Tiết cũ vẫn giữ tiến độ. Muốn kết thúc tiết và ghi nhật ký, cô dùng laptop.</p>
+<div class="grid"><button id="before">Tiết trước</button><button id="after">Tiết sau</button></div></details>
+<div id="foot"><output id="notice" aria-live="polite"></output><div class="grid"><button id="previous" data-cmd="prev">← Hoạt động</button><button id="forward" class="primary" data-cmd="next">Hoạt động →</button></div></div>
+</main>
+<script src="remote.js"></script></body></html>
