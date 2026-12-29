@@ -48,6 +48,7 @@ function save(s){
  prior=raw;return true;
 }
 function activate(name,kind='real'){
+ pickerCancel?.();lastBadge='';announced='';
  requireTeacher();
  if(!findClass(name))return false;
  const raw=read(classesKey),all=classes();
@@ -83,7 +84,193 @@ function storage(u) {
  }
  return {getItem,setItem,removeItem(k){if(kind!=='real')tmp.set(path(k),null);else if(stamp===seq&&previous.has(k)&&read(path(k))===previous.get(k)){localStorage.removeItem(path(k));previous.set(k,null);}}};
 }
+// v16.2 · teaching visits are independent of the student's progress and trial lessons.
+const book=()=>String(window.ELS_V16_IO?.sid?.()||'');
+const day=()=>{const t=new Date();return [t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-');};
+const real=()=>mode==='real'&&window.ELS_TEACHER_AUTH===true&&d.body.dataset.audience==='teacher';
+const lessonTitle=cur=>courseName(cur.unit)+' · '+unit(cur.unit).lessons[cur.lesson-1];
+const toast=(msg,warn=false)=>window.ELS_TOAST?.(msg,warn?'warn':'info',4000);
+const cleanText=v=>String(v||'').replace(/\s+/g,' ').trim().slice(0,380);
+let announced='',lastBadge='',pickerCancel=null;
+function trackVisit(it,cur){
+ if(!real()||!valid(cur.unit,cur.lesson))return;
+ const date=day(),sid=book();
+ let v=it.visit162;
+ if(!v||v.date!==date||v.book!==sid||v.cls!==active){
+  const code=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  const marks=v&&v.book===sid&&v.cls===active&&Array.isArray(v.marks)?v.marks:[];
+  v=it.visit162={id:'visit-'+code,cls:active,date,book:sid,stages:[],marks};
+ }
+ if(stepNames[cur.stage]&&!v.stages.includes(cur.stage))v.stages.push(cur.stage);
+ return v;
+}
+function context(){
+ if(!real())return null;
+ const cur=bridge()?.getCurrent();if(!cur||!valid(cur.unit,cur.lesson))return null;
+ const it=bridge().getState().sessions[id(cur.unit,cur.lesson)],v=it?.visit162;
+ return v&&v.cls===active&&v.book===book()&&v.date===day()?{cur,it,v}:null;
+}
+function evalTag(cls){
+ const ctx=context();
+ return ctx&&ctx.v.cls===cls?{visit162:ctx.v.id,unit162:ctx.cur.unit,lesson162:ctx.cur.lesson}:{};
+}
+function totals162(v){
+ const rows=window.ELS_LEARNING_DATA.logs().filter(x=>x.visit162===v.id&&x.className===v.cls&&x.isoDate===v.date&&(!x.sheetId||x.sheetId===v.book));
+ const students=new Set(rows.map(x=>x.student).filter(Boolean));
+ const frequencies=key=>Object.fromEntries([...new Set(rows.map(r=>r[key]).filter(Boolean))].map(k=>[k,rows.filter(r=>r[key]===k).length]));
+ return {students:students.size,turns:rows.length,steps:v.stages.length,reply:frequencies('reply'),participation:frequencies('participation')};
+}
+function summary162(v,stats=totals162(v)){
+ const line=(key,labels)=>labels.map(label=>[label,stats[key][label]||0]).filter(([,n])=>n).map(([label,n])=>label+' '+n).join(' · ');
+ const reply=line('reply',['Đúng','Chưa đầy đủ','Chưa đúng','Chưa trả lời']);
+ const participation=line('participation',['Chủ động','Hợp tác','Cần khuyến khích','Cần nhắc nhở']);
+ const lines=['Đã mở '+v.stages.length+'/5 bước · '+v.stages.map(i=>stepNames[i]).join(', '),
+   stats.turns?stats.students+' học sinh · '+stats.turns+' lượt ghi nhận':'Chưa lưu lượt ghi nhận học sinh.'];
+ if(reply)lines.push('Trả lời theo lượt · '+reply);
+ if(participation)lines.push('Tham gia theo lượt · '+participation);
+ if(v.marks.length)lines.push(v.marks.length+' nội dung cần ôn.');
+ return lines.join('\n');
+}
+function nextStudents(cls){
+ const newest=new Map(),list=window.ELS_LEARNING_DATA.logs();
+ for(const r of list){
+  if(!r.visit162||r.className!==cls||!r.student)continue;
+  if(!newest.has(r.student))newest.set(r.student,{});
+  const status=newest.get(r.student);
+  for(const k of ['reply','participation','doc','thuoc','viet'])if(!status[k]&&r[k])status[k]=r[k];
+ }
+ const roster=String(window.ELS_V16_IO?.roster?.(cls)||'').split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
+ return [...newest].filter(([name,x])=>(!roster.length||roster.includes(name))&&
+  (['Chưa đầy đủ','Chưa đúng','Chưa trả lời'].includes(x.reply)||['Cần khuyến khích','Cần nhắc nhở'].includes(x.participation)||x.doc==='Chưa'||x.doc==='Cần rèn'||x.thuoc==='Chưa'||x.viet==='Thiếu')).map(([name])=>name);
+}
+function reminders(ctx){
+ const cls=ctx.v.cls,records=window.ELS_HUB.journals().filter(x=>x.className===cls),items=[];
+ for(const entry of records){
+  if(!Array.isArray(entry.review162))continue;
+  entry.review162.forEach((mark,i)=>{if(mark?.text&&!mark.reviewed)items.push({entry,i,mark});});
+ }
+ const note=findClass(cls)?.note||'';
+ const pupils=nextStudents(cls);
+ return {items,note,pupils,count:items.length+ctx.v.marks.length+Number(!!note)+pupils.length};
+}
+function updateBadge(first=false){
+ const ctx=context(),b=by('tc-review');
+ if(!b||!ctx)return;
+ try{
+  const r=reminders(ctx);
+  b.textContent='📌 Cần ôn'+(r.count?' · '+r.count:'');
+  b.title='Nhắc việc, học sinh cần hỗ trợ và câu cần ôn';
+  if(first&&r.count&&announced!==ctx.v.id)toast(ctx.v.cls+' · Mở 📌 Cần ôn để xem lời nhắc riêng.');
+  announced=lastBadge=ctx.v.id;
+ }catch{b.textContent='📌 Cần ôn';}
+}
+function installReview(ready){
+ let b=by('tc-review');
+ if(!b){
+  b=button('📌 Cần ôn',()=>openReview(),'els-ttool');b.id='tc-review';by('tc-end').after(b);
+ }
+ b.hidden=!real();b.disabled=!ready||!real();b.style.display=b.hidden?'none':'';
+ const ctx=context();if(!ctx||!ready){lastBadge='';b.textContent='📌 Cần ôn';return;}
+ if(lastBadge!==ctx.v.id){pickerCancel?.();updateBadge(true);}
+}
+function promptOf(target){
+ const q=target.closest?.('fieldset.question,fieldset.weekly-question,[data-qid],.question,.meaning-drop-row,tr,.prompt,li,p,h3,h4');
+ if(!q||!q.closest('#screen')||q.closest('details.answer,.teacher-only,.weekly-key,.answer-pane,[data-private]'))return '';
+ const box=q.closest('fieldset.question,fieldset.weekly-question,[data-qid]')||q;
+ const prompt=box.querySelector('.prompt,.question-text')||box;
+ const cut=prompt.cloneNode(true);
+ cut.querySelectorAll('button,input,textarea,select,.choices,.feedback,.correct,.wrong,.answer,.teacher-only,.weekly-key,details,script,style,[hidden],[data-private]').forEach(n=>n.remove());
+ return cleanText(cut.textContent);
+}
+function chooseQuestion(ctx,dlg,input){
+ const doc=by('lesson-frame')?.contentDocument;
+ if(!doc?.getElementById('screen')){toast('Hãy nhập nội dung cần ôn vào ô trống.',true);return;}
+ pickerCancel?.();
+ const ctrl=new AbortController(),signal=ctrl.signal;
+ dlg.close();
+ const banner=node('button','tc-pick-banner','Chọn câu trong bài · Bấm đây để hủy');
+ banner.type='button';banner.style.cssText='position:fixed;right:15px;bottom:62px;z-index:2147483646;padding:12px;background:#146d63;color:white;border-radius:12px;border:2px solid white';
+ d.body.append(banner);
+ function stop(){ctrl.abort();banner.remove();pickerCancel=null;}
+ pickerCancel=stop;
+ function cancel(){stop();if(context()?.v.id===ctx.v.id)openReview(input.value);}
+ banner.onclick=cancel;
+ const opts={capture:true,signal};
+ doc.defaultView.addEventListener('click',e=>{
+  if(!e.target.closest?.('#screen')){stop();return;}
+  e.preventDefault();e.stopImmediatePropagation();
+  const t=promptOf(e.target);stop();
+  if(context()?.v.id===ctx.v.id)openReview(t||input.value);
+ },opts);
+ for(const w of [window,doc.defaultView])w.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();cancel();}},opts);
+ doc.defaultView.addEventListener('pagehide',stop,{signal});
+}
+function openReview(prefill){
+ const ctx=context();if(!ctx)return;
+ if(prefill===undefined){
+  const doc=by('lesson-frame')?.contentDocument;
+  const selection=doc?.getSelection?.();
+  const anchor=selection?.anchorNode?.parentElement;
+  prefill=anchor?.closest('#screen')&&!anchor.closest('.teacher-only,.weekly-key,.answer')?cleanText(selection.toString()):'';
+ }
+ const dlg=dialog(ctx.v.cls+' · Nhắc việc và câu cần ôn');
+ const root=node('div','tc-form');dlg.append(root);
+ const current=()=>context()?.v.id===ctx.v.id&&!conflict;
+ function draw(text=''){
+  if(!current()){dlg.close();return;}
+  const r=reminders(ctx),input=node('textarea'),label=node('label','','Thêm câu hỏi hoặc lỗi phổ biến');
+  input.placeholder='Ví dụ, phân biệt How far và How long…';input.rows=2;input.maxLength=380;input.value=text;
+  label.append(input);
+  const info=node('div','tc-muted');
+  const action=node('div','tc-actions');
+  const saveMarks=next=>{
+   if(!current()){info.textContent='Lớp đã đổi. Hãy mở lại Cần ôn.';return;}
+   const before=ctx.v.marks;ctx.v.marks=next;
+   if(!host.save()){ctx.v.marks=before;info.textContent='Chưa lưu được. Kiểm tra dung lượng hoặc tab khác.';return;}
+   updateBadge();draw();
+  };
+  action.append(button('Chọn câu trong bài',()=>chooseQuestion(ctx,dlg,input)),button('Lưu câu cần ôn',()=>{
+   const t=cleanText(input.value);
+   if(!t){input.focus();info.textContent='Chọn một câu hoặc nhập nội dung.';return;}
+   if(ctx.v.marks.some(x=>x.text.toLowerCase()===t.toLowerCase())){info.textContent='Tiết này đã đánh dấu câu đó.';return;}
+   if(ctx.v.marks.length>=25){info.textContent='Đã có 25 mục cho tiết này. Gộp các lỗi tương tự trước khi thêm.';return;}
+   saveMarks([...ctx.v.marks,{text:t,stage:stepNames[ctx.cur.stage]}]);
+  },'primary'));
+  root.replaceChildren();
+  const box=(title,desc)=>{
+   const block=node('div');block.style.cssText='margin:9px 0;padding:11px 13px;background:#eff8f5;border-radius:12px;line-height:1.45';
+   block.append(node('strong','',title));const detail=node('div','',desc);detail.style.whiteSpace='pre-line';block.append(detail);root.append(block);return block;
+  };
+  if(r.note)box('Lời nhắc của lớp',r.note);
+  if(r.pupils.length){
+   const names=node('details');names.style.margin='12px 0';
+   names.append(node('summary','','🔒 Gợi ý gọi lại · '+r.pupils.length+' học sinh'),node('p','',r.pupils.join(' · ')));
+   root.append(names);
+  }
+  root.append(label,action,info);
+  ctx.v.marks.forEach((mark,i)=>{
+   const block=box('Tiết này · '+mark.stage,mark.text);
+   block.append(button('Bỏ đánh dấu',()=>saveMarks(ctx.v.marks.filter((_,j)=>j!==i))));
+  });
+  if(r.items.length)root.append(node('h3','','Từ các tiết trước'));
+  for(const {entry,mark,i} of r.items){
+   const row=box(entry.date+' · '+entry.lesson,mark.text);
+   const done=button('Đã ôn',async()=>{
+    if(!current())return;
+    done.disabled=true;
+    try{
+     await window.ELS_HUB.reviewed(entry,i,true);updateBadge();draw(input.value);
+    }catch(e){done.disabled=false;info.textContent=e.message;}
+   });
+   row.append(done);
+  }
+  if(!r.count)root.append(node('p','tc-muted','Chưa có lời nhắc. Có thể bôi đen câu trong bài trước khi mở Cần ôn.'));
+  if(text)input.focus();
+ }
+ try{draw(prefill);}catch{root.replaceChildren(node('p','','Chưa đọc được nhật ký. Giữ nguyên dữ liệu cũ và kiểm tra lại bộ nhớ máy.'));}
+}
 function tick(item,cur){
+ trackVisit(item,cur);
  if(item.stage!==cur.stage||!item.touched){item.stage=cur.stage;item.touched=now();}
  const s=bridge().getState();
  if(s.last){s.last.touched=now();}
@@ -145,28 +332,61 @@ function editor(name){
  };
 }
 function control(){
- host.capturePosition();
+ pickerCancel?.();host.capturePosition();
  if(mode!=='real'){host.home();return;}
  const cur=bridge().getCurrent();if(!cur)return;
  const s=bridge().getState(),it=s.sessions[id(cur.unit,cur.lesson)],c=findClass(active);
  if(!it||!c)return;
- const dlg=dialog(active+' · '+courseName(cur.unit)+' · '+unit(cur.unit).lessons[cur.lesson-1]);
+ const v=trackVisit(it,cur);
+ if(!v||!window.ELS_HUB?.insertVisit){error('Chưa tải đủ chức năng nhật ký. Hãy tải lại trang.');return;}
+ const dlg=dialog(active+' · '+lessonTitle(cur));
+ const report=node('div','',summary162(v));
+ report.style.cssText='background:#eaf7f3;white-space:pre-line;padding:13px;border-radius:12px;font-size:15px;line-height:1.6;margin:10px 0';
+ const preview=node('div');
+ if(v.marks.length){
+   const details=node('details');details.append(node('summary','','Xem câu cần ôn'));
+   v.marks.forEach(x=>details.append(node('p','',x.text)));preview.append(details);
+ }
+ let finished=false;
+ const feedback=node('p','tc-muted');
+ feedback.setAttribute('role','status');feedback.textContent='Khi xác nhận, ứng dụng tự lưu một mục vào Nhật ký. Các số liệu chỉ tính lượt đã lưu trong tiết này.';
  const desc=node('p','tc-muted','Đang ở '+stepNames[cur.stage]+'. Vị trí và bài làm được giữ riêng cho lớp này.');
  const form=node('div','tc-form'),note=node('textarea'),label=node('label','','Ghi chú cho tiết sau');
  note.value=c.note||'';note.rows=3;note.maxLength=1500;note.placeholder='Ví dụ, ôn lại cách dùng how much và how many.';label.append(note);
  function finish(value){
+   if(finished)return;
+   if(context()?.v.id!==v.id){feedback.textContent='Tiết hoặc sổ đã thay đổi. Hãy mở lại.';return;}
    const all=classes(),target=all.list.find(x=>x.name===active);
-   if(!target||target.note!==c.note){error('Ghi chú đã thay đổi. Hãy mở lại để kiểm tra.');return;}
-   if(conflict||read(key(active))!==prior){error('Lớp này đã được cập nhật ở tab khác. Chưa ghi đè.');return;}
+   if(!target||target.note!==c.note){feedback.textContent='Ghi chú đã thay đổi. Hãy mở lại để kiểm tra.';return;}
+   if(conflict||read(key(active))!==prior){feedback.textContent='Lớp này đã được cập nhật ở tab khác. Chưa ghi đè.';return;}
    target.note=note.value.trim();target.noteUpdated=now();target.unit=cur.unit;target.lesson=cur.lesson;
-   const before=read(classesKey);if(!write(classesKey,JSON.stringify(all),before))return;
-   const original=structuredClone(it);it.memo=target.note;it.taught=value;it.touched=now();s.last={...cur,touched:it.touched};
-   if(!host.save()){write(classesKey,before,JSON.stringify(all));s.sessions[id(cur.unit,cur.lesson)]=original;return;}
-   dlg.close();host.home();
+   const before=read(classesKey),original=structuredClone(it),prevLast=s.last;
+   const stats162=totals162(v);
+   const result=(value?'Đã dạy xong':'Dạy tiếp lần sau')+' · '+stepNames[cur.stage]+'\n'+summary162(v,stats162);
+   const entry={id:v.id,className:v.cls,lesson:lessonTitle(cur),date:v.date,auto162:true,book162:v.book,
+     result,stats162,finished162:value,next:target.note,review162:v.marks,unit162:cur.unit,lesson162:cur.lesson};
+   let undo=null,updated=false;
+   try{
+     undo=window.ELS_HUB.insertVisit(entry);
+     if(!write(classesKey,JSON.stringify(all),before))throw Error('Không lưu được thông tin lớp.');
+     updated=true;it.memo=target.note;it.taught=value;it.touched=now();delete it.visit162;s.last={...cur,touched:it.touched};
+     if(!host.save())throw Error('Không lưu được tiến độ.');
+     finished=true;
+   }catch(e){
+     if(updated){
+       // Restore in place so a retry in the same modal updates the real session.
+       for(const k of Object.keys(it))if(!(k in original))delete it[k];
+       Object.assign(it,original);s.last=prevLast;
+       if(!write(classesKey,before,JSON.stringify(all)))feedback.textContent='Cần kiểm tra lại ghi chú của lớp.';
+     }
+     try{undo?.();}catch{feedback.textContent='Hãy kiểm tra mục vừa ghi trong Nhật ký. Không bấm lưu lần nữa.';return;}
+     feedback.textContent='Chưa kết thúc tiết. '+e.message;return;
+   }
+   dlg.close();host.home();toast('Đã lưu Nhật ký · '+v.cls+' · '+lessonTitle(cur));
  }
  const buttons=node('div','tc-actions');
  buttons.append(button(it.taught?'Mở lại tiết này':'Dạy tiếp lần sau',()=>finish(false)),button(it.taught?'Giữ trạng thái đã dạy':'Đã dạy xong tiết',()=>finish(true),'primary'));
- form.append(label,buttons);dlg.append(desc,form);
+ form.append(label,feedback,buttons);dlg.append(desc,report,preview,form);
 }
 function toolbar(cur,ready){
  const nav=d.querySelector('#classroom .simple-nav');
@@ -179,9 +399,11 @@ function toolbar(cur,ready){
  end.disabled=!ready;end.textContent=mode!=='real'?'Thoát xem thử':it?.taught?'✓ Đã dạy':'Kết thúc tiết';
  by('back-hk1').textContent='← Các lớp';
  d.body.dataset.teaching=mode;
+ installReview(ready);
  if(mode!=='real')tag.title='Không lưu tiến độ vào lớp. Bấm để thoát.';
 }
 function dashboard(){
+ if(!bridge()?.getCurrent()){pickerCancel?.();lastBadge='';announced='';}
  const root=by('home-page');if(!host||!root||bridge().getCurrent())return;
  const list=classes().list;
  if(!list.some(c=>c.name===active))activate(list[0].name);
@@ -279,7 +501,7 @@ function planImport(data){
  return changes;
 }
 
-window.ELS_CLASSROOM={snapshot,planImport,getActive,source,save,storage,tick,dashboard,overview,control,toolbar,restoreReal,activateCurrent,
+window.ELS_CLASSROOM={evalTag,refreshReview:updateBadge,snapshot,planImport,getActive,source,save,storage,tick,dashboard,overview,control,toolbar,restoreReal,activateCurrent,
  bind(h){host=h;getActive();},get mode(){return mode;},get conflict(){return conflict;}};
 const before=window.ELS_ENHANCE_HOME;
 window.ELS_ENHANCE_HOME=()=>{before?.();dashboard();};
