@@ -2114,6 +2114,7 @@ function togglePickerPop(forceDoc){
         <span id="els-ev-quick" tabindex="0" role="group" aria-label="Ghi nhanh bằng phím khi trình chiếu" style="flex:1;font-size:12px;line-height:1.4;padding:4px;color:#28554f;border-radius:6px">A–D · 1–4 · Enter lưu</span>
       </div>
       <div id="els-ev-detail" style="display:none">
+      <div id="els-ev-profile" hidden style="font:13px/1.45 system-ui;color:#224d49;padding:8px 10px;background:#e1f2ef;border-radius:10px;margin:5px 0;overflow-wrap:anywhere;max-height:155px;overflow:auto"></div>
       <div class="els-ev-row" style="margin-bottom:5px">
         <span class="els-ev-lbl">Ghi cho:</span>
         <button type="button" class="els-ev-scope active" data-evscope="current">📌 Tiết này</button>
@@ -2192,7 +2193,29 @@ function togglePickerPop(forceDoc){
   function refreshQuick(){
     evQuick.textContent=hasEntry()?'Đã chọn · Enter lưu':'A–D · 1–4 · Enter lưu';
   }
+  function quickProfile(){
+    const host=evalBox.querySelector('#els-ev-profile');
+    if(!host)return;
+    host.replaceChildren();host.hidden=true;
+    if(!pickedStudent||!evalTeacher()||window.ELS_CLASSROOM?.mode!=='real')return;
+    const rows=currentEvalRows().filter(x=>x.className===curClass&&x.student===pickedStudent);
+    const make=(tag,t)=>{const el=targetDoc.createElement(tag);el.textContent=t;return el;};
+    host.append(make('strong',rows.length?'Gần đây · '+rows.length+' lượt đã lưu':'Chưa có ghi nhận trước đó'));
+    if(rows.length){
+      const last=rows[0];
+      const text=r=>[r.viDate,r.reply,r.participation,r.thuoc&&'Thuộc bài · '+r.thuoc,r.doc&&'Đọc · '+r.doc,r.viet&&'Viết · '+r.viet,r.note].filter(Boolean).join(' · ');
+      host.append(make('div',text(last)));
+      if(rows.length>1){
+        const more=make('details','');more.append(make('summary','Xem thêm '+Math.min(rows.length-1,2)+' lượt'));
+        for(const r of rows.slice(1,3))more.append(make('p',r.lesson+' · '+text(r)));
+        host.append(more);
+      }
+      if(evalSupport(last))host.append(make('div','Gợi ý · Cho thêm thời gian hoặc gợi ý ngắn trước khi hỏi lại.'));
+    }
+    host.hidden=false;
+  }
   function showDetail(open){
+    if(open)quickProfile();
     evDetail.style.display=open?'block':'none';
     evPrivate.setAttribute('aria-expanded',String(open));
     evPrivate.textContent=open?'Ẩn nhận xét':'🔒 Ghi riêng';
@@ -2271,7 +2294,8 @@ function togglePickerPop(forceDoc){
     const lessonTxt=getTargetLessonLabel(evalState.scope);
     const now=new Date();
     if(!evalTeacher())return;
-    if(window.ELS_CLASSROOM?.mode==='trial'){window.ELS_TOAST('Dạy thử không lưu vào sổ lớp.','info');return;}
+    if(window.ELS_CLASSROOM&&window.ELS_CLASSROOM.mode!=='real'){window.ELS_TOAST('Xem thử không lưu vào sổ lớp.','info');return;}
+    if(window.ELS_CLASSROOM&&curClass!==window.ELS_CLASSROOM.getActive()){window.ELS_TOAST('Chọn đúng lớp đang dạy trước khi lưu.','warn');return;}
     if(!hasEntry()){window.ELS_TOAST('Chọn ít nhất một tiêu chí hoặc ghi chú.','warn');return;}
     try{addClassEvalLog({
       isoDate:getIsoDateStr(now),
@@ -2279,6 +2303,7 @@ function togglePickerPop(forceDoc){
       enDate:getEnglishBoardDate(now),
       className:curClass,
       student:pickedStudent,
+      ...window.ELS_CLASSROOM?.evalTag?.(curClass),
       lesson:lessonTxt,
       thuoc:evalState.thuoc,
       doc:evalState.doc,
@@ -2287,6 +2312,7 @@ function togglePickerPop(forceDoc){
       note:evNote.value.trim()
     });}catch{window.ELS_TOAST('Không lưu được ghi nhận. Kiểm tra bộ nhớ máy.','warn');return;}
     window.ELS_PLAY_SFX?.('correct');
+    window.ELS_CLASSROOM?.refreshReview?.();
     window.ELS_TOAST(`💾 Đã lưu ghi nhận cho ${pickedStudent} (Lớp ${curClass})!`,'ok',2800);
     pickedStudent='';evalBox.style.display='none';
     showDetail(false);evNote.value='';
@@ -7133,6 +7159,6 @@ window.ELS_LEARNING_DATA=Object.freeze({
   by('ep-move').onclick=move;
   classroomDisplayName=showName;
   const version=[...D.querySelectorAll('button.brand span')].find(n=>n.textContent.includes('GIÁO VIÊN · v16.0'));
-  if(version)version.textContent='GIÁO VIÊN · v16.1';
+  if(version)version.textContent='GIÁO VIÊN · v16.2';
 })();
 })();
