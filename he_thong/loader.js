@@ -17,6 +17,37 @@
  "let teachingLesson=null;function resetTeachingLesson(){teachingLesson=state.lesson;}function render(){resetTeachingLesson();stop();document.body.dataset.view='lesson';document.body.classList.toggle('teacher',state.teacher);document.body.classList.toggle('student',!state.teacher);D.documentElement.style.setProperty('--lesson-font',state.font+'px');$('u12-mode').textContent=state.teacher?'Teacher View':'Student View';const header=e('header','','classroom-title'),copy=e('div');copy.append(e('p','ENGLISH 7 · UNIT 6 · '+(state.lesson>=8?'SECOND SESSION · WEEK '+currentB2Week():'SGK pp. '+lessonMeta[state.lesson-1][2]),'eyebrow'),e('h1',lessonMeta[state.lesson-1][0]),e('p',lessonMeta[state.lesson-1][1]));const picker=e('label','Switch lesson','lesson-picker'),select=e('select');select.id='lessonPicker';lessonMeta.forEach(([name],i)=>{const o=e('option',(i<7?(i+1)+'. ':'')+name);o.value=String(i+1);select.append(o)});select.value=String(state.lesson);select.onchange=()=>{state.lesson=Number(select.value);state.stage=0;save();render();};picker.append(select);header.append(copy,picker);const shell=e('div','','classroom-shell'),rail=e('aside','','classroom-rail'),nav=e('nav','','lesson-mode-nav sequence-nav'),body=e('div','','classroom-content'),toolbar=e('div','','step-toolbar'),status=e('p','Stage '+(state.stage+1)+'/5 · '+stageNames[state.stage],'step-status'),actions=e('div','','row');stageNames.forEach((name,i)=>{const b=btn((i+1)+'. '+name,()=>{state.stage=i;save();render();window.scrollTo?.(0,0)},'choice');b.setAttribute('aria-pressed',String(i===state.stage));nav.append(b);});rail.append(nav,btn('← All Lessons',home,'outline-home'));const prev=btn('← Back',()=>{state.stage--;save();render()},'secondary'),next=btn(state.stage===4?'Lesson complete':'Next →',()=>{state.stage++;save();render()},'primary');prev.disabled=state.stage===0;next.disabled=state.stage===4;actions.append(prev,next);const tvPicker=e('select','','tv-stage-picker');tvPicker.id='tvStagePicker';tvPicker.setAttribute('aria-label','Choose lesson stage in TV Mode');stageNames.forEach((name,i)=>{const o=e('option',(i+1)+'. '+name);o.value=String(i);tvPicker.append(o)});tvPicker.value=String(state.stage);tvPicker.onchange=()=>{state.stage=Number(tvPicker.value);save();render();window.scrollTo?.(0,0)};toolbar.append(status,tvPicker,actions);const section=e('section');section.id=['stage-warmup','stage-discover','lesson-live','lesson-checkpoint','stage-wrapup'][state.stage];section.append(content(state.stage));body.append(toolbar,section);shell.append(rail,body);$('screen').replaceChildren(header,shell);requestAnimationFrame(offsets);}\n"
 ];
  const changes={"13": {"native": [3986999367, [[178022, 178420, 2], [176395, 176873, 1], [0, 821, 0]]], "nativeTeacher": [3986999367, [[178022, 178420, 2], [176395, 176873, 1], [0, 821, 0]]]}, "14": {"native": [379757660, [[178022, 178420, 2], [176395, 176873, 1], [0, 821, 3]]], "nativeTeacher": [379757660, [[178022, 178420, 2], [176395, 176873, 1], [0, 821, 3]]]}, "15": {"native": [3481605161, [[167822, 168220, 2], [166195, 166673, 1]]], "nativeTeacher": [3481605161, [[167822, 168220, 2], [166195, 166673, 1]]]}, "16": {"native": [3018733321, [[169753, 170151, 2], [168126, 168604, 1]]], "nativeTeacher": [3018733321, [[169753, 170151, 2], [168126, 168604, 1]]]}, "1": {"native": [2549450922, [[240949, 243691, 5], [134595, 134993, 2], [132968, 133446, 1], [16, 703, 4]]], "nativeTeacher": [2549450922, [[240949, 243691, 5], [134595, 134993, 2], [132968, 133446, 1], [16, 703, 4]]]}, "10": {"native": [3574078492, [[168226, 168624, 2], [166599, 167077, 1]]], "nativeTeacher": [3574078492, [[168226, 168624, 2], [166599, 167077, 1]]]}, "11": {"native": [846780931, [[169199, 169597, 2], [167572, 168050, 1]]], "nativeTeacher": [846780931, [[169199, 169597, 2], [167572, 168050, 1]]]}, "12": {"native": [4174643133, [[169805, 170203, 2], [168178, 168656, 1]]], "nativeTeacher": [4174643133, [[169805, 170203, 2], [168178, 168656, 1]]]}, "2": {"native": [3853632963, [[236569, 239311, 6], [133075, 133473, 2], [131448, 131926, 1], [16, 703, 4]]], "nativeTeacher": [3853632963, [[236569, 239311, 6], [133075, 133473, 2], [131448, 131926, 1], [16, 703, 4]]]}, "3": {"native": [2742011218, [[283556, 283556, 9], [249160, 252967, 8], [16, 684, 7]]], "nativeTeacher": [941147916, [[285471, 285471, 9], [251754, 254568, 10], [132324, 132722, 2], [130697, 131175, 1], [16, 707, 4]]]}, "4": {"native": [2831445157, [[89618, 90016, 2], [87991, 88469, 1], [16, 713, 4]]], "nativeTeacher": [2831445157, [[89618, 90016, 2], [87991, 88469, 1], [16, 713, 4]]]}, "5": {"native": [3439580371, [[121046, 121444, 2], [119419, 119897, 1], [16, 730, 4]]], "nativeTeacher": [3439580371, [[121046, 121444, 2], [119419, 119897, 1], [16, 730, 4]]]}, "6": {"native": [975515651, [[248839, 251638, 11], [126488, 126886, 2], [124861, 125339, 1], [16, 703, 4]]], "nativeTeacher": [975515651, [[248839, 251638, 11], [126488, 126886, 2], [124861, 125339, 1], [16, 703, 4]]]}, "7": {"native": [2560257650, [[164878, 165276, 2], [163251, 163729, 1]]], "nativeTeacher": [2560257650, [[164878, 165276, 2], [163251, 163729, 1]]]}, "8": {"native": [3729644937, [[166006, 166404, 2], [164379, 164857, 1]]], "nativeTeacher": [3729644937, [[166006, 166404, 2], [164379, 164857, 1]]]}, "9": {"native": [2744650934, [[167878, 168276, 2], [166251, 166729, 1]]], "nativeTeacher": [2744650934, [[167878, 168276, 2], [166251, 166729, 1]]]}};
+ // Keep the button in the template so the same control works in standalone exports.
+ function exampleHeading(heading,examples){
+   const lines=examples.filter(text=>typeof text==='string'&&text.trim());
+   if(!lines.length){heading.hidden=true;return heading}
+   const audio=document.createElement('button');
+   audio.type='button';
+   audio.className='els-example-speaker no-print';
+   audio.title='Nghe các câu ví dụ trong mục này';
+   audio.setAttribute('aria-label',audio.title);
+   audio.textContent='🔊';
+   audio.style.cssText='font-size:1em!important;line-height:1!important;padding:3px!important;min-width:28px!important;min-height:28px!important;border:0!important;background:transparent!important;box-shadow:none!important;vertical-align:middle;cursor:pointer';
+   audio.addEventListener('click',()=>{
+     const reader=window.ELS_NATIVE_READER;
+     reader.stop();
+     let index=0;
+     const next=()=>{
+       if(audio.isConnected && index<lines.length)reader.speak(lines[index++],'A',next);
+     };
+     next();
+   });
+   heading.append(' ',audio);
+   return heading;
+ }
+ function tidyUsefulLanguage(html){
+   // Match only the label constructors, preserving grammar tables and example buttons.
+   return html
+     .replace(/left\.append\(el?\('(?:p|h5)','Structure \/ Key points'(?:,'(?:u[45]-)?useful-label')?\)\);/g,'')
+     .replaceAll("structure.append(e('p','Structure','useful-label'));",'')
+     .replace(/(el?\('(?:p|h5)',)'Examples · Click to listen'((?:,'(?:u[45]-)?useful-label')?\))/g,
+       (_,start,end)=>'('+exampleHeading.toString()+')('+start+"'Examples'"+end+',examples)');
+ }
  window.ELS_MODULES=new Proxy({},{
    set(registry,id,lesson){
      const templates=changes[id];
@@ -33,6 +64,11 @@
            html=html.slice(0,start)+edits[n]+html.slice(end);
          }
          lesson[key]=html;
+       }
+     }
+     if(lesson){
+       for(const key of ['native','nativeTeacher']){
+         if(typeof lesson[key]==='string')lesson[key]=tidyUsefulLanguage(lesson[key]);
        }
      }
      registry[id]=lesson;
