@@ -6836,8 +6836,12 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const live=s.mode==='live',held=s.mode==='hold';
     bar.dataset.mode=s.mode;
     by('ep-state').textContent=live?'Đang chiếu':held?'Đang giữ hình':'Đang che';
-    by('ep-freeze').hidden=!live;
-    by('ep-live').hidden=live;by('ep-live').textContent=held?'Chiếu tiếp':'Chiếu bài';
+    const freeze=by('ep-freeze');
+    freeze.hidden=s.mode==='cover';
+    freeze.textContent=held?'Bỏ giữ hình':'Giữ hình · Xem riêng';
+    freeze.title=held?'Cho lớp xem bài đang mở trên laptop':'Giữ hình hiện tại cho lớp để xem riêng trên laptop';
+    freeze.setAttribute('aria-pressed',String(held));
+    by('ep-live').hidden=s.mode!=='cover';
     by('ep-cover').disabled=s.mode==='cover';
     by('ep-laser').disabled=!live;by('ep-zoom').disabled=!live;
     by('ep-laser').setAttribute('aria-pressed',String(s.laser));
@@ -6862,38 +6866,36 @@ window.ELS_LEARNING_DATA=Object.freeze({
     s.mode='cover';clearPick();s.crop=null;s.laser=false;
     display('veil').hidden=false;display('surface').hidden=true;
     display('dot').hidden=true;display('clock').hidden=true;display('name').hidden=true;
-    display('name').textContent='';s.shown=new WeakSet();
+    display('name').textContent='';
     if(s.copy?.body)s.copy.body.replaceChildren();
     controls();help(message);
   }
-  function hold(message){
+  function hold(){
     if(!valid()||s.mode!=='live')return;
     s.mode='hold';clearPick();s.laser=false;
     display('dot').hidden=true;display('name').hidden=true;display('clock').hidden=true;
-    controls();help(message||'Lớp đang xem hình trước đó. Âm thanh vẫn phát từ laptop. Bấm Chiếu tiếp khi muốn hiện bài đang mở.');
+    controls();help('Lớp vẫn thấy hình cũ. Đóng phần muốn giữ riêng trước khi bấm Bỏ giữ hình. Âm thanh vẫn phát từ laptop.');
   }
   // Mirror only the lesson. Never clone the teacher page, its tools or dialogs.
   const omitted='script,style,noscript,link,meta,base,iframe,object,embed,audio,video,source,track,dialog,template,foreignObject,form[hidden],input[type=password],input[type=file],input[type=hidden],.els-picker-pop,.els-fs-dock,.els-timer-pop,.els-board-overlay,.els-toast-wrap,.els-draw-bar,.els-v2-dlg,.tc-dialog,.tc-note,.teacher-guide,.els-stu-profile-bar,#hub-in-lesson,[data-private],[data-els-private]';
-  const answers='details.answer,details.teacher-only,details.weekly-key,details.u4-teacher-only,details.compact-writing-model,.weekly-key:not(details),.week11-model,.answer-pane';
+  const answers='details.answer,details.weekly-key,details.compact-writing-model,.weekly-key:not(details),.week11-model,.answer-pane';
   function answerKind(el){
     return el.matches(answers)||(el.tagName==='DETAILS'&&/answer|đáp án|xem mẫu|suggested model/i.test(el.querySelector('summary')?.textContent||''));
   }
-  function safeTree(node,to,scrolls,insideAnswer=false){
+  function safeTree(node,to,scrolls){
     if(node.nodeType===3)return to.createTextNode(node.data);
     if(node.nodeType!==1||node.matches(omitted))return null;
     const key=answerKind(node);
-    if(!key&&!insideAnswer&&node.matches('.teacher-only,.u4-teacher-only'))return null;
-    const locked=key&&(!s.shown.has(node)||node.hidden);
-    if(locked&&node.tagName!=='DETAILS')return null;
+    if(!key&&node.matches('.teacher-only,.u4-teacher-only'))return null;
+    if(key&&node.hidden)return null;
     const out=to.importNode(node,false);
     for(const a of [...out.attributes]){
       if(/^on|^data-(?:key|answer|correct|solution|student|teacher|email|token)|^(?:href|xlink:href|autofocus|srcdoc|formaction|action|target|srcset|contenteditable|nonce)$/i.test(a.name)||
          (a.name==='src'&&(node.tagName!=='IMG'||!/^data:image\/|^blob:/i.test(a.value))))out.removeAttribute(a.name);
     }
-    if(locked)out.removeAttribute('open');
     for(const child of node.childNodes){
-      if((locked||(node.tagName==='DETAILS'&&!node.open))&&child.nodeName!=='SUMMARY')continue;
-      const mirror=safeTree(child,to,scrolls,insideAnswer||key);
+      if(node.tagName==='DETAILS'&&!node.open&&child.nodeName!=='SUMMARY')continue;
+      const mirror=safeTree(child,to,scrolls);
       if(mirror)out.append(mirror);
     }
     if(node.tagName==='INPUT'){out.value=node.value;out.checked=node.checked;}
@@ -6990,7 +6992,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(!s)return;
     const doc=getLessonDoc();if(doc===s.src)return;
     s.watch?.disconnect();s.listeners?.abort();
-    s.src=doc;s.crop=null;s.shown=new WeakSet();
+    s.src=doc;s.crop=null;
     if(!doc?.body)return;
     const events=s.listeners=new AbortController();
     const on=(target,type,fn)=>target.addEventListener(type,fn,{capture:true,signal:events.signal});
@@ -7007,19 +7009,12 @@ window.ELS_LEARNING_DATA=Object.freeze({
         e.preventDefault();e.stopImmediatePropagation();
         help('Bấm Toàn màn hình ở cửa sổ lớp. Kết thúc chiếu để dùng Full Screen trên laptop.');return;
       }
-      if(s.mode!=='live')return;
-      const parent=b.closest('details'),text=b.textContent.trim();
-      if((b.tagName==='SUMMARY'&&parent&&!parent.open&&answerKind(parent))||
-        /^(?:show (?:the )?(?:answer|key|model)|xem (?:đáp án|mẫu)|hiện đáp án|gợi ý trả lời)/i.test(text)){
-        hold('Đang xem riêng. Lớp vẫn thấy hình cũ. Đóng đáp án để giữ riêng hoặc bấm Chiếu tiếp để cùng xem.');
-      }
     });
-    s.watch=new MutationObserver(changes=>{
+    // Mirror open/hidden changes on the live lesson. Only the teacher's freeze control pauses updates.
+    on(doc,'toggle',schedule);
+    s.watch=new MutationObserver(()=>{
       if(!s||s.src!==doc||s.mode!=='live')return;
       if(!allowedDoc(doc)){shield('Đã che khi rời bài học. Bấm Chiếu bài khi trở lại.');return;}
-      if(changes.some(c=>c.attributeName==='open'&&c.target.open&&answerKind(c.target))){
-        hold('Đáp án đang mở riêng trên laptop. Chiếu tiếp khi đã sẵn sàng.');return;
-      }
       schedule();
     });
     s.watch.observe(doc.body,{childList:true,subtree:true,attributes:true,characterData:true});
@@ -7028,13 +7023,10 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function live(){
     if(!valid()||!evalTeacher()){release();return;}
-    if(window.screen.isExtended===false&&!confirm('Chưa phát hiện màn hình mở rộng. Nếu đang Nhân đôi, cả lớp có thể thấy nhận xét trên laptop. Chỉ tiếp tục khi đã kiểm tra hai màn hình hoặc đang thử một mình.'))return;
+    if(s.mode==='cover'&&window.screen.isExtended===false&&!confirm('Chưa phát hiện màn hình mở rộng. Nếu đang Nhân đôi, cả lớp có thể thấy nhận xét trên laptop. Chỉ tiếp tục khi đã kiểm tra hai màn hình hoặc đang thử một mình.'))return;
     bindSource();
     if(!allowedDoc(s.src)){shield('Hãy mở đúng bài học rồi bấm Chiếu bài.');return;}
-    const keys=[...s.src.getElementById('screen').querySelectorAll('details[open],.weekly-key:not(details),.week11-model,.answer-pane')]
-      .filter(n=>answerKind(n)&&!n.hidden&&n.getClientRects().length);
-    if(keys.some(k=>!s.shown.has(k))&&!confirm('Bài đang mở phần đáp án hoặc bài mẫu. Cho học sinh xem nội dung đang mở?'))return;
-    s.shown=new WeakSet(keys);s.mode='live';s.crop=null;clearPick();controls();help('');
+    s.mode='live';s.crop=null;clearPick();controls();help('');
     paint();
   }
   function zoom(){
@@ -7093,7 +7085,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     try{
       const out=win.document;
       out.open();out.write(audiencePage);out.close();
-      const current=s={win,out,mode:'cover',shown:new WeakSet(),events:new AbortController(),src:null,laser:false};
+      const current=s={win,out,mode:'cover',events:new AbortController(),src:null,laser:false};
       const options={signal:s.events.signal};
       start.setAttribute('aria-pressed','true');bar.hidden=false;
       const full=display('full');
@@ -7133,7 +7125,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   start.onclick=launch;
   by('ep-live').onclick=live;
-  by('ep-freeze').onclick=()=>hold();
+  by('ep-freeze').onclick=()=>s?.mode==='hold'?live():hold();
   by('ep-cover').onclick=()=>shield('Màn hình lớp đang che. Bấm Chiếu bài khi sẵn sàng.');
   by('ep-laser').onclick=()=>{if(!valid()||s.mode!=='live')return;s.laser=!s.laser;display('dot').hidden=true;controls();};
   by('ep-zoom').onclick=zoom;
