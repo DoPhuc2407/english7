@@ -1794,19 +1794,63 @@ function closePickerPop(){
 }
 registerPopCloser(closePickerPop);
 
+const EV_REPLY=['Đúng','Chưa đầy đủ','Chưa đúng','Chưa trả lời'];
+const EV_PART=['Chủ động','Hợp tác','Cần khuyến khích','Cần nhắc nhở'];
+const evalTeacher=()=>teacherMode()&&!!window.ELS_TEACHER_AUTH;
+function evalPrivacy(){
+  return evalTeacher()&&confirm('Có nhận xét riêng của học sinh. Chỉ mở khi cô đã tắt trình chiếu hoặc đang dùng màn hình riêng. Tiếp tục?');
+}
+function classEvalNote(r){
+  return [r.reply?'Trả lời: '+r.reply:'',r.participation?'Tham gia: '+r.participation:'',r.note||''].filter(Boolean).join(' · ');
+}
+function evalSupport(x){
+  return x.thuoc==='Chưa'||x.doc==='Chưa'||x.doc==='Cần rèn'||x.viet==='Thiếu'||
+    EV_REPLY.indexOf(x.reply)>0||EV_PART.indexOf(x.participation)>1;
+}
+function currentEvalRows(){
+  const sid=getActiveSheetId()||'';
+  return loadClassEvalLogs().filter(x=>!(x.sheetId||x.syncedSheetId)||(x.sheetId||x.syncedSheetId)===sid);
+}
+// Newest first. A blank field is not an assessment of that skill.
+function evalOverview(names,rows){
+  const byName=new Map([...new Set(names)].map(student=>[student,{student,count:0,last:{},previous:{}}]));
+  for(const row of rows){
+    const v=byName.get(row.student);
+    if(!v)continue;
+    v.count++;
+    for(const k of ['thuoc','doc','viet','reply','participation']){
+      if(row[k]&&!v.last[k])v.last[k]=row[k];
+      else if(row[k]&&!v.previous[k])v.previous[k]=row[k];
+    }
+  }
+  return Array.from(byName.values());
+}
+function evalPool(pool,cls,mode){
+  if(!evalTeacher()||!['few','follow'].includes(mode))return pool;
+  const roster=evalOverview(pool,currentEvalRows().filter(r=>r.className===cls));
+  const follow=roster.filter(v=>evalSupport(v.last));
+  const options=mode==='follow'&&follow.length?follow:roster;
+  const min=Math.min(...options.map(v=>v.count));
+  return options.filter(v=>v.count===min).map(v=>v.student);
+}
 const CLASS_LOG_KEY='els7-canam-class-eval-log-v1';
 function loadClassEvalLogs(){
   try{const a=JSON.parse(localStorage.getItem(CLASS_LOG_KEY)||'[]');return Array.isArray(a)?a:[];}catch{return [];}
 }
 function saveClassEvalLogs(arr){localStorage.setItem(CLASS_LOG_KEY,JSON.stringify(arr));}
 function addClassEvalLog(entry){
-  const list=loadClassEvalLogs();
+  if(!evalTeacher()||window.ELS_CLASSROOM?.mode==='trial')throw Error('Chỉ lưu khi giáo viên dạy thật.');
+  const raw=localStorage.getItem(CLASS_LOG_KEY);
+  const list=raw===null?[]:JSON.parse(raw);
+  if(!Array.isArray(list))throw Error('Không đọc được sổ.');
   list.unshift({id:uid('ev'),...entry,sheetId:getActiveSheetId()||''});
   saveClassEvalLogs(list);
   return list.length;
 }
 
 window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
+  if(!evalPrivacy())return;
+  closePickerPop();
   const targetDoc=D;
   if(D.fullscreenElement){try{D.exitFullscreen()?.catch(()=>{});}catch{}}
   const idoc=getLessonDoc();
@@ -1814,7 +1858,8 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
 
   const dlg=targetDoc.createElement('dialog');
   dlg.className='els-v2-dlg';
-  dlg.style.maxWidth='880px';
+  dlg.style.maxWidth='1100px';
+  dlg.style.width='95vw';
   let selCls=filterClass||'all';
   let selDate='today';
   let selAlert='all';
@@ -1823,10 +1868,10 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
   function csvCell(s){let v=String(s??'');if(/^[\s]*[=+\-@]/.test(v)||/^[\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';}
 
   function renderLogModal(){
-    const all=loadClassEvalLogs();
+    const all=currentEvalRows();
     const todayIso=getIsoDateStr();
     const clsSet=[...new Set([...getPickerClassOptions(),...all.map(x=>x.className).filter(Boolean)])];
-    const isWarnRow=x=>(x.thuoc==='Chưa'||x.doc==='Chưa'||x.doc==='Cần rèn'||x.viet==='Thiếu');
+    const isWarnRow=evalSupport;
     const warnCount=all.filter(x=>{
       if(selCls!=='all'&&x.className!==selCls)return false;
       if(selDate==='today'&&x.isoDate!==todayIso)return false;
@@ -1836,9 +1881,25 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
       if(selCls!=='all'&&x.className!==selCls)return false;
       if(selDate==='today'&&x.isoDate!==todayIso)return false;
       if(selAlert==='warn'&&!isWarnRow(x))return false;
+      if(selAlert.startsWith('p')&&x.participation!==EV_PART[Number(selAlert.slice(1))])return false;
       return true;
     });
 
+    const counts=EV_PART.map(p=>filtered.filter(x=>x.participation===p).length);
+    const assessed=counts.reduce((a,b)=>a+b,0);
+    const group=selCls==='all'?[]:evalOverview(
+      [...getRosterForClass(selCls).split(/\r?\n/).map(x=>x.trim()).filter(Boolean),...filtered.map(x=>x.student)],filtered);
+    function change(v,k){
+      return (v.previous[k]?escH(v.previous[k])+' → ':'')+escH(v.last[k]||'—');
+    }
+    const summary=`<div style="font-size:13px;background:#f1f8f6;color:#154d47;padding:10px 12px;border-radius:10px;margin-bottom:10px;line-height:1.7">
+      <strong>Tham gia · ${assessed}/${filtered.length} lượt có ghi nhận</strong>
+      <div style="display:flex;gap:4px 16px;flex-wrap:wrap">${EV_PART.map((p,i)=>`<span>${p} <b>${counts[i]}</b></span>`).join('')}</div>
+      ${group.length?`<details style="margin-top:5px"><summary style="cursor:pointer;font-weight:700">Xem từng học sinh · ${group.filter(v=>v.count).length} em có lượt trong bộ lọc</summary>
+      <div>Hai lần ghi gần nhất của từng mục trong bộ lọc, từ trước đến sau. Dấu — là chưa có ghi nhận.</div>
+      <div style="max-height:230px;overflow:auto"><table style="width:100%;text-align:left;color:inherit;font-size:13px"><thead><tr><th>Học sinh</th><th>Lượt</th><th>Trả lời</th><th>Tham gia</th></tr></thead>
+      <tbody>${group.map(v=>`<tr><td>${escH(v.student)}</td><td>${v.count}</td><td>${change(v,'reply')}</td><td>${change(v,'participation')}</td></tr>`).join('')}</tbody></table></div></details>`:'Chọn một lớp để xem từng học sinh.'}
+    </div>`;
     dlg.innerHTML=`<div class="els-dlg-head">
         <h3>📊 Sổ ghi nhận học sinh trên lớp (${filtered.length} lượt)</h3>
         <button type="button" class="els-dlg-close">×</button>
@@ -1855,15 +1916,17 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
           </select>
           <select id="els-lg-alert" style="padding:7px 10px;border:1.5px solid ${selAlert==='warn'?'#dc2626':'#bdd3cb'};border-radius:8px;font-weight:700;font-size:13.5px;color:${selAlert==='warn'?'#991b1b':'inherit'};background:${selAlert==='warn'?'#fef2f2':'#fff'}">
             <option value="all"${selAlert==='all'?' selected':''}>Tất cả mức độ</option>
-            <option value="warn"${selAlert==='warn'?' selected':''}>⚠️ Cần nhắc nhở (${warnCount})</option>
+            <option value="warn"${selAlert==='warn'?' selected':''}>Cần hỗ trợ (${warnCount})</option>
+            ${EV_PART.map((p,i)=>`<option value="p${i}"${selAlert==='p'+i?' selected':''}>${p}</option>`).join('')}
           </select>
           <button type="button" id="els-lg-sheet" class="els-btn-sheet" style="padding:7px 12px;font-size:13.5px;border-radius:10px;border:none;font-weight:700;cursor:pointer">☁️ Đẩy Google Sheets${(()=>{const u=filtered.filter(x=>x.syncedSheetId!==getActiveSheetId()||!x.syncedSheetId).length;return u?' ('+u+' mới)':'';})()}</button>
           <button type="button" id="els-lg-csv" class="els-v2-btn primary" style="padding:7px 12px;font-size:13.5px">📥 Xuất Excel (.csv)</button>
           <button type="button" id="els-lg-zalo" class="els-btn-zalo" style="padding:7px 12px;font-size:13.5px;border-radius:10px;border:none;font-weight:700;cursor:pointer">📋 Copy gửi Zalo</button>
           ${filtered.length?`<button type="button" id="els-lg-clear" class="els-v2-btn" style="padding:7px 10px;font-size:13px;color:#991b1b;margin-left:auto">🗑 Xóa danh sách đang lọc</button>`:''}
         </div>
+        ${summary}
         ${!filtered.length?`<div style="padding:24px;text-align:center;color:#5a6965;background:#f7fbfa;border:1px dashed #c5d6cf;border-radius:12px">
-            Chưa có lượt ghi nhận nào cho bộ lọc này. Mở <strong>🎲 Gọi tên</strong> trong tiết học để chấm nhanh Thuộc bài / Đọc bài / Viết bài cho học sinh nhé!
+            Chưa có lượt ghi nhận nào cho bộ lọc này. Mở <strong>🎲 Gọi tên</strong> trong tiết học để ghi nhận học sinh.
           </div>`:`
           <div style="overflow-x:auto">
             <table style="width:100%;border-collapse:collapse;font-size:13.5px">
@@ -1876,6 +1939,8 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
                   <th style="padding:8px;border:1px solid #c5dbd5">Thuộc bài</th>
                   <th style="padding:8px;border:1px solid #c5dbd5">Đọc bài</th>
                   <th style="padding:8px;border:1px solid #c5dbd5">Viết bài</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Trả lời</th>
+                  <th style="padding:8px;border:1px solid #c5dbd5">Tham gia</th>
                   <th style="padding:8px;border:1px solid #c5dbd5">Ghi chú</th>
                   <th style="padding:8px;border:1px solid #c5dbd5"></th>
                 </tr>
@@ -1889,6 +1954,8 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
                   <td style="padding:7px;border:1px solid #dce8e4;text-align:center;font-weight:700;color:${r.thuoc==='Thuộc'?'#15803d':r.thuoc==='Chưa'?'#b91c1c':'#6b7280'}">${escH(r.thuoc||'—')}</td>
                   <td style="padding:7px;border:1px solid #dce8e4;text-align:center;font-weight:700;color:${r.doc==='Tốt'?'#15803d':r.doc==='Cần rèn'?'#b45309':r.doc==='Chưa'?'#b91c1c':'#6b7280'}">${escH(r.doc||'—')}</td>
                   <td style="padding:7px;border:1px solid #dce8e4;text-align:center;font-weight:700;color:${r.viet==='Đầy đủ'?'#15803d':r.viet==='Thiếu'?'#b91c1c':'#6b7280'}">${escH(r.viet||'—')}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4">${escH(r.reply||'—')}</td>
+                  <td style="padding:7px;border:1px solid #dce8e4">${escH(r.participation||'—')}</td>
                   <td style="padding:7px;border:1px solid #dce8e4">${escH(r.note||'')}</td>
                   <td style="padding:7px;border:1px solid #dce8e4;text-align:center"><button type="button" data-del="${escH(r.id)}" style="border:none;background:none;color:#b91c1c;cursor:pointer;font-weight:800" title="Xóa dòng này">✕</button></td>
                 </tr>`).join('')}
@@ -1912,7 +1979,7 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
         const ids=new Set(targets.map(r=>r.id));const allNow=loadClassEvalLogs();allNow.forEach(r=>{if(ids.has(r.id)&&!r.sheetId)r.sheetId=sid;});saveClassEvalLogs(allNow);
         const queuedIds=new Set(getSheetQueue().filter(x=>x.url===url&&x.payload?.sheetId===sid&&x.payload?.type==='class_eval').flatMap(x=>(x.payload.records||[]).map(r=>r.id)));
         const fresh=targets.filter(r=>!queuedIds.has(r.id));
-        for(let i=0;i<fresh.length;i+=200){const records=fresh.slice(i,i+200).map(r=>({id:r.id,viDate:r.viDate,enDate:r.enDate,className:r.className,student:r.student,lesson:r.lesson,thuoc:r.thuoc||'',doc:r.doc||'',viet:r.viet||'',note:r.note||''}));enqueueSheetPayload(url,{type:'class_eval',sheetId:sid,timestamp:new Date().toISOString(),records});}
+        for(let i=0;i<fresh.length;i+=200){const records=fresh.slice(i,i+200).map(r=>({id:r.id,viDate:r.viDate,enDate:r.enDate,className:r.className,student:r.student,lesson:r.lesson,thuoc:r.thuoc||'',doc:r.doc||'',viet:r.viet||'',note:classEvalNote(r)}));enqueueSheetPayload(url,{type:'class_eval',sheetId:sid,timestamp:new Date().toISOString(),records});}
         if(navigator.onLine)await window.ELS_SYNC_QUEUE(false);else window.ELS_TOAST('Đã lưu hàng đợi trên máy, chưa đồng bộ.','warn');
         if(dlg.open)renderLogModal();
       }catch(e){window.ELS_TOAST('Chưa xác nhận đồng bộ: '+e.message,'warn',5500);}finally{btn.disabled=false;}
@@ -1920,8 +1987,8 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
 
     dlg.querySelector('#els-lg-csv').onclick=()=>{
       if(!filtered.length){window.ELS_TOAST('Chưa có dữ liệu để xuất!','warn');return;}
-      const header=['Ngày','Ngày tiếng Anh','Lớp','Học sinh','Bài học / Tiết','Thuộc bài','Đọc bài','Viết bài','Ghi chú'];
-      const rows=filtered.map(r=>[r.viDate,r.enDate,r.className,r.student,r.lesson,r.thuoc||'',r.doc||'',r.viet||'',r.note||''].map(csvCell).join(','));
+      const header=['Ngày','Ngày tiếng Anh','Lớp','Học sinh','Bài học / Tiết','Thuộc bài','Đọc bài','Viết bài','Trả lời','Mức độ tham gia','Ghi chú'];
+      const rows=filtered.map(r=>[r.viDate,r.enDate,r.className,r.student,r.lesson,r.thuoc||'',r.doc||'',r.viet||'',r.reply||'',r.participation||'',r.note||''].map(csvCell).join(','));
       const csv='\ufeff'+header.map(csvCell).join(',')+'\r\n'+rows.join('\r\n');
       const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
       const url=URL.createObjectURL(blob);
@@ -1941,7 +2008,7 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
         if(r.thuoc)parts.push('Thuộc bài: '+r.thuoc);
         if(r.doc)parts.push('Đọc: '+r.doc);
         if(r.viet)parts.push('Viết: '+r.viet);
-        if(r.note)parts.push('Ghi chú: '+r.note);
+        if(r.note&&!r.reply&&!r.participation)parts.push('Ghi chú: '+r.note);
         return `${i+1}. ${r.student} (${r.className} · ${r.viDate}): ${parts.join(' | ')||'Đã gọi tên'}`;
       });
       if(await copyTextSafe([head,...lines].join('\n'))){
@@ -1971,6 +2038,7 @@ window.ELS_OPEN_CLASS_LOG=(filterClass='all')=>{
 };
 
 function togglePickerPop(forceDoc){
+  if(!evalTeacher())return;
   const targetDoc=(forceDoc&&forceDoc.body)?forceDoc:getActiveUiDoc();
   if(pickerPop){
     const sameDoc=pickerPop.ownerDocument===targetDoc;
@@ -1982,7 +2050,7 @@ function togglePickerPop(forceDoc){
   let curClass=getCurrentPickerClass();
   const savedText=getRosterForClass(curClass);
   let pickedStudent='';
-  const evalState={scope:'current',thuoc:'',doc:'',viet:''};
+  const evalState={scope:'current',thuoc:'',doc:'',viet:'',reply:'',participation:''};
   function getTargetLessonLabel(scope){
     const br=window.ELS_BRIDGE;
     const cur=br?.getCurrent?.();
@@ -2007,6 +2075,7 @@ function togglePickerPop(forceDoc){
   }
 
   pickerPop=targetDoc.createElement('div');
+  pickerPop.style.cssText='width:min(396px,92vw);max-height:calc(100dvh - 98px);overflow-y:auto;box-sizing:border-box';
   pickerPop.className='els-picker-pop'+(targetDoc!==D?' els-in-fs':'');
   pickerPop.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;font-weight:750;font-size:14px;margin-bottom:8px">
       <span>🎲 Gọi tên &amp; Ghi nhận HS</span>
@@ -2024,6 +2093,11 @@ function togglePickerPop(forceDoc){
       <button id="els-pk-del-cls" type="button" class="els-v2-btn" style="padding:5px 9px;font-size:12px;color:#991b1b;border-color:#fecaca;background:#fef2f2" title="Xóa lớp đang chọn">🗑</button>
     </div>
     <div id="els-pk-inline-box" style="display:none;align-items:center;gap:6px;margin-bottom:8px;padding:7px 8px;border-radius:9px;background:#f4f9f7;border:1px solid #c5d6cf;flex-wrap:wrap"></div>
+    <select id="els-pk-mode" aria-label="Cách gọi tên" style="width:100%;padding:6px 8px;border:1px solid #c9ded9;background:#f6faf9;color:#215951;border-radius:8px;font-size:13px">
+      <option value="random">Gọi ngẫu nhiên</option>
+      <option value="few">Ưu tiên ít lượt ghi nhận</option>
+      <option value="follow">Ưu tiên gọi lại</option>
+    </select>
     <div id="els-pk-stage" class="els-picker-stage">Bấm Quay để chọn (Lớp ${escHtml(curClass)})</div>
     <div style="display:flex;gap:8px;margin-bottom:8px">
       <button id="els-pk-spin" type="button" class="els-v2-btn primary" style="flex:1;justify-content:center">🎲 Quay chọn HS</button>
@@ -2034,12 +2108,24 @@ function togglePickerPop(forceDoc){
         <strong id="els-ev-who" style="font-size:13px;color:#125c58">Đánh giá nhanh</strong>
         <span style="font-size:11.5px;color:#5a6965">${getViDateStr()}</span>
       </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0">
+        <button id="els-ev-private" type="button" class="els-v2-btn" aria-expanded="false" aria-controls="els-ev-detail" style="font-size:13px;padding:6px 10px">🔒 Ghi riêng</button>
+        <span id="els-ev-quick" tabindex="0" role="group" aria-label="Ghi nhanh bằng phím khi trình chiếu" style="flex:1;font-size:12px;line-height:1.4;padding:4px;color:#28554f;border-radius:6px">A–D · 1–4 · Enter lưu</span>
+      </div>
+      <div id="els-ev-detail" style="display:none">
       <div class="els-ev-row" style="margin-bottom:5px">
         <span class="els-ev-lbl">Ghi cho:</span>
         <button type="button" class="els-ev-scope active" data-evscope="current">📌 Tiết này</button>
         <button type="button" class="els-ev-scope" data-evscope="prev">⏪ Bài cũ (tiết trước)</button>
       </div>
       <div id="els-ev-lesson-preview" style="font-size:11.5px;color:#146b66;font-weight:700;margin:0 0 6px;padding:3px 7px;background:#e6f5f1;border-radius:6px"></div>
+      ${[['reply','Trả lời',EV_REPLY,'ABCD'],['participation','Mức độ tham gia học tập',EV_PART,'1234']].map(([key,label,options,keys])=>`
+        <fieldset style="border:0;padding:0;margin:7px 0;min-width:0">
+         <legend style="font-size:12px;font-weight:750;color:#254a45;margin-bottom:4px">${label}</legend>
+         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
+          ${options.map((v,i)=>`<button type="button" class="els-ev-chip" data-evk="${key}" data-evv="${v}" style="padding:5px 6px;min-height:31px;white-space:normal;border-radius:9px;text-align:left;line-height:1.3"><span style="opacity:.8">${keys[i]} · </span>${v}</button>`).join('')}
+         </div>
+        </fieldset>`).join('')}
       <div class="els-ev-row">
         <span class="els-ev-lbl">Thuộc bài:</span>
         <button type="button" class="els-ev-chip" data-evk="thuoc" data-evv="Thuộc">✓ Thuộc</button>
@@ -2057,7 +2143,12 @@ function togglePickerPop(forceDoc){
         <button type="button" class="els-ev-chip" data-evk="viet" data-evv="Thiếu">✕ Thiếu</button>
       </div>
       <div style="display:flex;gap:6px;margin-top:6px">
-        <input id="els-ev-note" type="text" placeholder="Ghi chú / +1 điểm..." style="flex:1;min-width:0;padding:5px 8px;border:1px solid #b9cbc4;border-radius:7px;font-size:12.5px;background:#fff;color:#1b2d29">
+        <input id="els-ev-note" type="text" maxlength="1800" placeholder="Ghi chú (tùy chọn)" style="flex:1;min-width:0;padding:5px 8px;border:1px solid #b9cbc4;border-radius:7px;font-size:12.5px;background:#fff;color:#1b2d29">
+      </div>
+      <div style="margin:5px 0;font-size:11.5px;color:#36605d">Chọn lại để bỏ chọn. Khi ẩn, bấm A–D hoặc 1–4 để ghi nhanh. Backspace xóa hai lựa chọn.</div>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        <button id="els-ev-next" type="button" class="els-v2-btn" style="padding:6px 10px;font-size:13px;flex:1">Lưu &amp; gọi tiếp</button>
         <button id="els-ev-save" type="button" class="els-v2-btn primary" style="padding:5px 10px;font-size:12.5px">💾 Lưu</button>
       </div>
     </div>
@@ -2087,12 +2178,57 @@ function togglePickerPop(forceDoc){
   const evalBox=pickerPop.querySelector('#els-pk-eval');
   const evWho=pickerPop.querySelector('#els-ev-who');
   const evNote=pickerPop.querySelector('#els-ev-note');
+  const evDetail=evalBox.querySelector('#els-ev-detail'),evQuick=evalBox.querySelector('#els-ev-quick');
+  const evPrivate=evalBox.querySelector('#els-ev-private'),evSave=evalBox.querySelector('#els-ev-save');
+  const evNext=evalBox.querySelector('#els-ev-next'),pickMode=pickerPop.querySelector('#els-pk-mode');
+  const spinButton=pickerPop.querySelector('#els-pk-spin');
+  function hasEntry(){
+    return !!(evalState.thuoc||evalState.doc||evalState.viet||evalState.reply||evalState.participation||evNote.value.trim());
+  }
+  function canDiscard(){
+    return !pickedStudent||!hasEntry()||confirm('Lượt hiện tại chưa lưu. Bỏ lượt này và tiếp tục?');
+  }
+  function refreshQuick(){
+    evQuick.textContent=hasEntry()?'Đã chọn · Enter lưu':'A–D · 1–4 · Enter lưu';
+  }
+  function showDetail(open){
+    evDetail.style.display=open?'block':'none';
+    evPrivate.setAttribute('aria-expanded',String(open));
+    evPrivate.textContent=open?'Ẩn nhận xét':'🔒 Ghi riêng';
+    refreshQuick();
+    if(!open&&pickedStudent)evQuick.focus({preventScroll:true});
+  }
+  evPrivate.onclick=()=>{
+    const open=evDetail.style.display==='none';
+    if(!open||evalPrivacy())showDetail(open);
+  };
+  evNote.addEventListener('input',refreshQuick);
+  evQuick.onkeydown=e=>{
+    if(!pickedStudent||e.altKey||e.ctrlKey||e.metaKey||e.isComposing||!evalTeacher())return;
+    const key=e.key.toUpperCase();
+    if(!['ENTER','BACKSPACE'].includes(key)&&!/^[1-4A-D]$/.test(key))return;
+    e.preventDefault();e.stopPropagation();
+    if(e.repeat)return;
+    if(key==='ENTER'){evSave.click();return;}
+    if(key==='BACKSPACE'){evalState.reply='';evalState.participation='';}
+    else if('ABCD'.includes(key))evalState.reply=EV_REPLY['ABCD'.indexOf(key)];
+    else evalState.participation=EV_PART[Number(key)-1];
+    refreshEvalChips();
+  };
+  evNext.onclick=()=>{
+    if(!pickedStudent)return;
+    evSave.click();
+    if(!pickedStudent)spinButton.click();
+  };
+
 
   function hideInlineBox(){inlineBox.style.display='none';inlineBox.innerHTML='';}
   function refreshEvalChips(){
+    refreshQuick();
     evalBox.querySelectorAll('.els-ev-chip').forEach(b=>{
       const k=b.dataset.evk,v=b.dataset.evv;
       const active=evalState[k]===v;
+      b.setAttribute('aria-pressed',String(active));
       b.classList.toggle('active',active);
       b.classList.toggle('bad',active&&(v==='Chưa'||v==='Thiếu'));
       b.classList.toggle('warn',active&&v==='Cần rèn');
@@ -2113,11 +2249,12 @@ function togglePickerPop(forceDoc){
 
   function openEvalFor(name){
     pickedStudent=name;
-    evalState.thuoc='';evalState.doc='';evalState.viet='';
+    evalState.thuoc='';evalState.doc='';evalState.viet='';evalState.reply='';evalState.participation='';evalState.scope='current';
     evNote.value='';
     evWho.textContent='Ghi nhận: '+name;
     evalBox.style.display='block';
     refreshScopeUI();
+    showDetail(false);
     refreshEvalChips();
   }
 
@@ -2132,7 +2269,9 @@ function togglePickerPop(forceDoc){
     if(!pickedStudent){window.ELS_TOAST('Hãy bấm Quay chọn HS trước khi lưu ghi nhận!','warn');return;}
     const lessonTxt=getTargetLessonLabel(evalState.scope);
     const now=new Date();
-    if(!evalState.thuoc&&!evalState.doc&&!evalState.viet&&!evNote.value.trim()){window.ELS_TOAST('Chọn ít nhất một tiêu chí hoặc ghi chú.','warn');return;}
+    if(!evalTeacher())return;
+    if(window.ELS_CLASSROOM?.mode==='trial'){window.ELS_TOAST('Dạy thử không lưu vào sổ lớp.','info');return;}
+    if(!hasEntry()){window.ELS_TOAST('Chọn ít nhất một tiêu chí hoặc ghi chú.','warn');return;}
     try{addClassEvalLog({
       isoDate:getIsoDateStr(now),
       viDate:getViDateStr(now),
@@ -2143,15 +2282,17 @@ function togglePickerPop(forceDoc){
       thuoc:evalState.thuoc,
       doc:evalState.doc,
       viet:evalState.viet,
+      reply:evalState.reply,participation:evalState.participation,
       note:evNote.value.trim()
     });}catch{window.ELS_TOAST('Không lưu được ghi nhận. Kiểm tra bộ nhớ máy.','warn');return;}
     window.ELS_PLAY_SFX?.('correct');
     window.ELS_TOAST(`💾 Đã lưu ghi nhận cho ${pickedStudent} (Lớp ${curClass})!`,'ok',2800);
     pickedStudent='';evalBox.style.display='none';
+    showDetail(false);evNote.value='';
   };
 
   pickerPop.querySelector('#els-pk-open-log').onclick=()=>{
-    closePickerPop();
+    if(!canDiscard())return;
     window.ELS_OPEN_CLASS_LOG(curClass);
   };
 
@@ -2198,7 +2339,7 @@ function togglePickerPop(forceDoc){
 
   updateCount();
 
-  clsSel.addEventListener('change',()=>switchClass(clsSel.value));
+  clsSel.addEventListener('change',()=>{if(!canDiscard()){clsSel.value=curClass;return;}switchClass(clsSel.value);});
 
   pickerPop.querySelector('#els-pk-add-cls').onclick=()=>{
     inlineBox.style.display='flex';
@@ -2294,9 +2435,10 @@ function togglePickerPop(forceDoc){
     updateCount();
   });
 
-  pickerPop.querySelector('#els-pk-x').onclick=closePickerPop;
+  pickerPop.querySelector('#els-pk-x').onclick=()=>{if(canDiscard())closePickerPop();};
 
   pickerPop.querySelector('#els-pk-reset').onclick=()=>{
+    if(!canDiscard())return;
     cancelPickerSpin();
     getPickedSetForClass(curClass).clear();
     stage.textContent=`Đã đặt lại vòng mới (Lớp ${curClass})`;
@@ -2306,7 +2448,7 @@ function togglePickerPop(forceDoc){
   };
 
   pickerPop.querySelector('#els-pk-spin').onclick=()=>{
-    if(pickerSpinTimer!==null)return;
+    if(pickerSpinTimer!==null||!evalTeacher()||!canDiscard())return;
     pickedStudent='';
     const names=ta.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     if(!names.length){
@@ -2320,13 +2462,16 @@ function togglePickerPop(forceDoc){
       pool=names;
       window.ELS_TOAST(`Đã gọi hết lớp ${curClass}, bắt đầu vòng mới!`,'info',2200);
     }
+    pool=evalPool(pool,curClass,pickMode.value);
+    showDetail(false);
+    pickerPop.scrollTop=0;
     evalBox.style.display='none';
     stage.classList.add('spinning');
     let ticks=0;
     const spinClass=curClass,spinPanel=pickerPop,spinBtn=pickerPop.querySelector('#els-pk-spin');spinBtn.disabled=true;
     pickerSpinTimer=setInterval(()=>{
       if(pickerPop!==spinPanel||curClass!==spinClass){cancelPickerSpin();return;}
-      stage.textContent=pool[Math.floor(Math.random()*pool.length)];
+      stage.textContent=names[Math.floor(Math.random()*names.length)];
       ticks++;
       if(ticks>=16){
         clearInterval(pickerSpinTimer);pickerSpinTimer=null;spinBtn.disabled=false;
@@ -5912,7 +6057,7 @@ window.ELS_OPEN_VOCAB_STUDIO=(initialUnitId=null,initialLessonId=null)=>{
     if(br?.ROLE==='teacher'){
       const actRow=D.querySelector('#home-page .els-v2-actions');
       if(actRow&&!actRow.querySelector('#els-btn-log-home')){
-        const cnt=loadClassEvalLogs().filter(x=>x.isoDate===getIsoDateStr()).length;
+        const cnt=currentEvalRows().filter(x=>x.isoDate===getIsoDateStr()).length;
         const bLog=D.createElement('button');
         bLog.id='els-btn-log-home';
         bLog.type='button';
@@ -6606,6 +6751,6 @@ window.ELS_LEARNING_DATA=Object.freeze({
  vocab:()=>structuredClone(ELS_VOCAB_LESSONS),
  classes:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(loadClasses());},
  rosters:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(loadAllClassRosters());},
- logs:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(loadClassEvalLogs());}
+ logs:()=>{if(!teacherMode()||!window.ELS_TEACHER_AUTH)throw Error('Chức năng dành cho giáo viên.');return structuredClone(currentEvalRows());}
 });
 })();
