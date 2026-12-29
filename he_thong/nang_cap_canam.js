@@ -6912,6 +6912,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   function release(){
     if(!s)return;
     const prev=s;s=null;
+    phone?.stop('Đã kết thúc chiếu.');
     prev.pick?.remove();prev.watch?.disconnect();prev.events.abort();prev.listeners?.abort();
     clearInterval(prev.pulse);clearTimeout(prev.paint);clearTimeout(prev.nameTimer);
     try{if(!prev.win.closed&&prev.win.document===prev.out)prev.win.close();}catch{}
@@ -7187,8 +7188,190 @@ window.ELS_LEARNING_DATA=Object.freeze({
   by('ep-zoom').onclick=zoom;
   by('ep-stop').onclick=release;
   by('ep-move').onclick=move;
+  // The phone has no generic click, selector, URL, script, roster or storage access.
+  let picked=null;
+  const active=()=>valid()&&evalTeacher()&&!room.hidden&&D.body.classList.contains('learning')&&!!window.ELS_BRIDGE?.getCurrent();
+  const owner=()=>JSON.stringify([window.ELS_CLASSROOM?.mode,getCurrentPickerClass(),getActiveSheetId()]);
+  const shown=n=>!!n?.getClientRects().length&&!n.closest('[hidden],dialog,[data-private]')&&n.ownerDocument.defaultView.getComputedStyle(n).visibility!=='hidden';
+  const onScreen=n=>{
+    const r=n.getBoundingClientRect();
+    return r.bottom>0&&r.top<n.ownerDocument.defaultView.innerHeight;
+  };
+  const selection=n=>n.getAttribute('aria-pressed')==='true'||n.getAttribute('aria-selected')==='true'||n.classList.contains('active');
+  function view(){
+    const doc=getLessonDoc(),root=doc?.getElementById('screen'),cur=window.ELS_BRIDGE.getCurrent();
+    if(!active()||!allowedDoc(doc)||doc!==s.src||!root||!cur||doc.defaultView.ELS_SAMPLE?.unit()!==cur.unit||
+        doc.defaultView.ELS_SAMPLE?.lesson()!==cur.lesson)return null;
+    const find=selector=>[...root.querySelectorAll(selector)].filter(shown);
+    const stages=find('.sequence-nav button');
+    const stage=stages.findIndex(selection);
+    const tabs=find('.subtabs > button,.week11-tabs > button').filter(b=>!b.disabled);
+    const tab=tabs.findIndex(selection);
+    const sounds=find('audio[data-track],.pinned-audio audio,.audio audio').filter(a=>a.src&&!a.src.startsWith('blob:'));
+    const answers=find('details > summary,button').filter(b=>{
+      if(b.tagName==='SUMMARY')return answerKind(b.parentElement);
+      return /^(show|hide) (?:the )?(?:answers?|answer key|model|suggested answer)|^(?:xem|ẩn) (?:mẫu|đáp án)/i.test(b.textContent.trim());
+    });
+    const questions=find('fieldset.question,fieldset.weekly-question,[data-qid],.question,.meaning-drop-row,.prompt')
+      .filter(q=>!q.closest('details,.teacher-only,.answer-pane')&&!q.parentElement.closest('fieldset.question,fieldset.weekly-question,[data-qid],.question,.meaning-drop-row'));
+    return {doc,root,cur,stages,stage,tabs,tab,sounds,answers,questions};
+  }
+  function course(){
+    return window.ELS_BRIDGE.getConfig().slice().sort((a,b)=>(a.order||a.n)-(b.order||b.n))
+       .flatMap(u=>u.lessons.map((label,i)=>({unit:u.n,lesson:i+1,label:window.ELS_BRIDGE.shortLabel(u.n)+' · '+label})));
+  }
+  const isOpen=b=>b.tagName==='SUMMARY'?b.parentElement.open:/^(?:hide|ẩn)/i.test(b.textContent.trim());
+  const binding=cur=>JSON.stringify([owner(),cur.unit,cur.lesson,window.ELS_CLASSROOM.evalTag?.(getCurrentPickerClass())?.visit162]);
+  function phoneStatus(){
+    const c=window.ELS_BRIDGE.getCurrent(),list=course(),idx=list.findIndex(x=>x.unit===c.unit&&x.lesson===c.lesson);
+    const v=view();
+    if(picked&&picked.binding!==binding(c))picked=null;
+    const tc=window.ELS_CLASSROOM;
+    return {unit:c.unit,lesson:c.lesson,title:list[idx]?.label,prev:list[idx-1]?.label,next:list[idx+1]?.label,
+      stage:v?.stage>=0?v.stage:c.stage,tab:v?.tab??-1,tabs:v?.tabs.length||0,mode:s.mode,
+      ready:!!v&&!s.pick&&!D.querySelector('dialog[open]')&&!v.doc.querySelector('dialog[open]'),
+      time:fmtTime(timerSec),running:!!timerId,zoom:!!s.crop,
+      sounds:v?.sounds.length||0,playing:v?.sounds.some(a=>!a.paused)||false,
+      answers:v?.answers.length||0,opened:v?.answers.filter(isOpen).length||0,
+      questions:v?.questions.length||0,pick:picked?.token||'',number:picked?.number||0,
+      real:tc.mode==='real'&&!tc.conflict&&!!tc.evalTag(getCurrentPickerClass())?.visit162};
+  }
+  function callStudent(v,info){
+    if(!info.real)return 'Gọi tên chỉ dùng trong lớp dạy thật.';
+    if(s.mode!=='live')return 'Bấm Chiếu bài để lớp thấy tên.';
+    if(pickerPop||pickerSpinTimer!=null)return 'Đóng bảng Gọi tên trên laptop trước.';
+    const cls=getCurrentPickerClass(),names=getRosterForClass(cls).split(/\r?\n/).map(n=>n.trim()).filter(Boolean);
+    if(!names.length)return 'Chưa có danh sách lớp trên laptop.';
+    const used=getPickedSetForClass(cls);
+    let pool=names.filter(n=>!used.has(n));
+    if(!pool.length){used.clear();pool=names}
+    pool=evalPool(pool,cls,'few');
+    const student=pool[Math.floor(Math.random()*pool.length)];
+    if(names.indexOf(student)!==names.lastIndexOf(student))return 'Có tên trùng. Hãy phân biệt tên trên laptop.';
+    used.add(student);
+    picked={student,number:names.indexOf(student)+1,token:uid('pick'),binding:binding(v.cur)};
+    showName(student,true);window.ELS_TOAST('Gọi tên · '+student,'info',4000);
+    return 'Đã gọi số '+picked.number;
+  }
+  function saveStudent(v,info,value){
+    if(!info.real||!picked||picked.binding!==binding(v.cur)||value?.pick!==picked.token)return 'Hãy gọi lại đúng học sinh.';
+    const cls=getCurrentPickerClass(),names=getRosterForClass(cls).split(/\r?\n/).map(n=>n.trim()).filter(Boolean);
+    if(names[picked.number-1]!==picked.student)return 'Danh sách đã đổi. Hãy gọi lại.';
+    const reply=Number.isInteger(value.reply)?EV_REPLY[value.reply]||'':'';
+    const participation=Number.isInteger(value.part)?EV_PART[value.part]||'':'';
+    if(!reply&&!participation)return 'Chọn tiêu chí trước khi lưu.';
+    const now=new Date(),n=picked.number;
+    addClassEvalLog({isoDate:getIsoDateStr(now),viDate:getViDateStr(now),enDate:getEnglishBoardDate(now),
+      className:cls,student:picked.student,...window.ELS_CLASSROOM.evalTag(cls),lesson:info.title,
+      thuoc:'',doc:'',viet:'',reply,participation,note:''});
+    picked=null;window.ELS_CLASSROOM.refreshReview?.();
+    return 'Đã lưu trên laptop · Số '+n;
+  }
+  // Use the existing Cần ôn form so its duplicate, conflict, quota and save checks remain authoritative.
+  function phoneMark(q){
+    const tc=window.ELS_CLASSROOM;
+    const button=by('tc-review');
+    const manual='Dùng Cần ôn trên laptop để kiểm tra lại.';
+    if(!evalTeacher()||tc.mode!=='real'||tc.conflict||!tc.evalTag(getCurrentPickerClass())?.visit162||
+       !q?.isConnected||q.ownerDocument!==getLessonDoc()||!button||button.disabled||D.querySelector('dialog[open]'))return manual;
+    const copy=(q.querySelector('.prompt,.question-text')||q).cloneNode(true);
+    copy.querySelectorAll('button,input,textarea,select,.choices,.feedback,.correct,.wrong,.answer,.teacher-only,.weekly-key,details,script,style,[hidden],[data-private]').forEach(n=>n.remove());
+    const text=copy.textContent.replace(/\s+/g,' ').trim().slice(0,380);
+    if(!text)return manual;
+    button.click();
+    const dlg=D.querySelector('dialog.tc-dialog[open]');
+    if(!dlg)return manual;
+    try{
+      const input=dlg.querySelector('.tc-form textarea');
+      const submit=[...dlg.querySelectorAll('.tc-actions button')].find(b=>b.textContent.trim()==='Lưu câu cần ôn');
+      if(!input||!submit)return manual;
+      input.value=text;submit.click();
+      if(!input.isConnected)return 'Đã lưu vào Cần ôn.';
+      return 'Chưa lưu. Kiểm tra câu trùng, giới hạn và bộ nhớ trên laptop.';
+    }finally{dlg.close()}
+  }
+  async function phoneAction(action,value,info){
+    if(!active())return;
+    if(action==='cover'){shield('Đang che màn hình lớp.');return 'Đã che màn hình'}
+    if(!info.ready)return 'Chờ mở bài hoặc đóng hộp thoại trên laptop.';
+    const v=view();if(!v)return 'Bài đang chuyển.';
+    const chosen=(items,i)=>Number.isInteger(i)&&i>=0?items[i]:null;
+    const move=step=>{
+      const target=v.tabs[v.tab+step];
+      if(v.tab!==-1&&target){target.click();schedule();return ''}
+      const next=v.stages[v.stage+step];
+      if(!next)return step===1?'Đã ở cuối tiết.':'Đã ở đầu tiết.';
+      next.click();schedule();return '';
+    };
+    switch(action){
+      case 'prev':return move(-1);
+      case 'next':return move(1);
+      case 'stage':chosen(v.stages,value)?.click();schedule();break;
+      case 'lesson':{
+        if(![-1,1].includes(value))return;
+        if(window.ELS_CLASSROOM.conflict||pickerPop)return 'Đóng Gọi tên và kiểm tra sổ trên laptop trước.';
+        if(!window.ELS_BRIDGE.save())return 'Không thể lưu tiến độ. Kiểm tra laptop.';
+        const items=course(),idx=items.findIndex(c=>c.unit===v.cur.unit&&c.lesson===v.cur.lesson),next=items[idx+value];
+        if(!next||idx<0)return 'Không có tiết liền kề.';
+        picked=null;shield('Đã đổi tiết. Kiểm tra nội dung trước khi chiếu.');
+        window.ELS_BRIDGE.openLesson(next.unit,next.lesson,'teacher',0);return 'Đã chuyển tiết. Bấm Chiếu bài khi sẵn sàng.';
+      }
+      case 'live':live();break;
+      case 'hold':hold();break;
+      case 'up':case 'down':{
+        const w=v.doc.defaultView;w.scrollBy({top:(action==='up'?-1:1)*w.innerHeight*.65,behavior:'smooth'});break;
+      }
+      case 'zoom':{
+        if(s.mode!=='live')return 'Chỉ phóng to khi đang chiếu.';
+        if(s.crop){zoom();break}
+        const {innerWidth:w,innerHeight:h}=v.doc.defaultView;
+        const target=[...v.root.querySelectorAll('.classroom-content>section')].find(shown)?.getBoundingClientRect();
+        const width=w*.68,height=h*.68;
+        s.crop={x:Math.max(0,Math.min(w-width,(target?target.left+target.width/2:w/2)-width/2)),y:(h-height)*.54,w:width,h:height};
+        s.visibleCrop=s.crop;fit();controls();break;
+      }
+      case 'answer':case 'hide':{
+        if(!v.answers.length)return 'Hoạt động này chưa có nút đáp án.';
+        if(action==='hide'){for(const b of v.answers)if(isOpen(b))b.click()}
+        else{
+          const b=chosen(v.answers,value)||v.answers.find(x=>onScreen(x)&&!isOpen(x))||v.answers.find(x=>!isOpen(x));
+          if(!b)return 'Đã mở hết đáp án trong hoạt động.';
+          if(!isOpen(b))b.click();
+          b.parentElement.scrollIntoView({block:'center',behavior:'instant'});
+        }
+        schedule();break;
+      }
+      case 'play':{
+        const a=chosen(v.sounds,value)||v.sounds.find(onScreen)||v.sounds[0];
+        if(!a)return 'Không có audio SGK trong hoạt động này.';
+        let deadline;
+        try{
+          await Promise.race([a.play(),new Promise((_,fail)=>{deadline=setTimeout(()=>fail(Error('audio')),4500)})]);
+        }catch{a.pause();return 'Bấm phát một lần trên laptop rồi thử lại.'}
+        finally{clearTimeout(deadline)}
+        break;
+      }
+      case 'pause':for(const a of v.doc.querySelectorAll('audio'))a.pause();v.doc.defaultView.ELS_NATIVE_READER?.stop?.();break;
+      case 'timer':if([30,60,120,180,300].includes(value)){stopTimer();timerSec=value;startTimer()}break;
+      case 'timerToggle':if(timerId)stopTimer();else startTimer();break;
+      case 'timerEnd':stopTimer();timerSec=180;updateTimerUI();break;
+      case 'pick':return callStudent(v,info);
+      case 'repeat':if(picked)showName(picked.student,true);break;
+      case 'save':return saveStudent(v,info,value);
+      case 'locate':case 'mark':{
+        const q=chosen(v.questions,value);
+        if(!q)return 'Chưa chọn câu. Dùng Cần ôn trên laptop nếu bài không có số câu.';
+        if(action==='mark')return phoneMark(q);
+        q.scrollIntoView({block:'center',behavior:'instant'});
+        q.animate?.([{outline:'3px solid #ff9e28'},{outline:'3px solid transparent'}],1500);
+        return 'Kiểm tra câu ở giữa màn hình trước khi lưu.';
+      }
+      default:return 'Lệnh không được hỗ trợ.';
+    }
+  }
+  const phone=window.ELS_REMOTE?.mount({active,owner,status:phoneStatus,execute:phoneAction,clear:()=>{picked=null}});
   classroomDisplayName=showName;
   const version=[...D.querySelectorAll('button.brand span')].find(n=>n.textContent.includes('GIÁO VIÊN · v16.0'));
-  if(version)version.textContent='GIÁO VIÊN · v16.2';
+  if(version)version.textContent='GIÁO VIÊN · v16.3';
 })();
 })();
