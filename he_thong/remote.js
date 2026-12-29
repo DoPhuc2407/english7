@@ -1,0 +1,326 @@
+/* English Learning Studio 7 · v16.3. WebRTC is only started by an explicit pairing action.
+   The 256-bit key stays in the QR fragment. Only an opaque peer ID is used for signalling.
+   Packets carry typed commands, public lesson labels and indexes, never names or class records. */
+(()=>{
+'use strict';
+const D=document,by=id=>D.getElementById(id),enc=new TextEncoder(),dec=new TextDecoder();
+const random=n=>crypto.getRandomValues(new Uint8Array(n));
+const b64=a=>btoa(String.fromCharCode(...a)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+const hex=a=>Array.from(a,n=>n.toString(16).padStart(2,'0')).join('');
+const validKey=s=>/^[A-Za-z0-9_-]{43}$/.test(s);
+let library;
+function loadPeer(){
+ if(!window.isSecureContext||!crypto.subtle||!window.RTCPeerConnection)throw Error('Hãy mở website HTTPS bằng Chrome, Edge hoặc Safari.');
+ if(window.Peer)return Promise.resolve();
+ if(!library)library=new Promise((ok,fail)=>{
+   const tag=D.createElement('script');tag.src='peer-1.5.5.min.js';tag.onload=ok;
+   tag.onerror=()=>{library=null;fail(Error('Không tải được thành phần ghép đôi. Kiểm tra mạng và tải lại trang.'))};
+   D.head.append(tag);
+ });
+ return library;
+}
+async function session(secret,host){
+ if(!validKey(secret))throw Error('Mã không hợp lệ. Hãy quét lại mã trên laptop.');
+ const raw=bytes(secret);
+ const id='els7-'+hex(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)).slice(0,18));
+ const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+ const build=(iv,fromHost)=>({name:'AES-GCM',iv,additionalData:enc.encode(fromHost?'ELS7-host-v1':'ELS7-mobile-v1')});
+ let seq=0,last=0;
+ return {id,async seal(data){
+   const iv=random(12),message=enc.encode(JSON.stringify({seq:++seq,data}));
+   const buf=await crypto.subtle.encrypt(build(iv,host),key,message);
+   return b64(iv)+b64(new Uint8Array(buf));
+ },async open(packet){
+   if(typeof packet!=='string'||packet.length>16384||packet.length<40)throw Error('invalid');
+   const buf=await crypto.subtle.decrypt(build(bytes(packet.slice(0,16)),!host),key,bytes(packet.slice(16)));
+   const msg=JSON.parse(dec.decode(buf));
+   if(!Number.isSafeInteger(msg.seq)||msg.seq<=last||!msg.data)throw Error('stale');
+   last=msg.seq;return msg.data;
+ }};
+}
+// No queued classroom commands across connections. A slow or lost link retires the QR.
+function connect(secret,host,handlers){
+ let peer,conn,channel,closed=false,verified=false,previous=Date.now(),opened=false;
+ const expiry=Date.now()+120000,limit=Date.now()+90*60000;
+ let out=Promise.resolve(),input=Promise.resolve();
+ const network='Mất kết nối. Laptop vẫn hoạt động. Hãy tạo mã mới trên laptop và quét lại.';
+ const fail=()=>stop(network);
+ function stop(reason){
+   if(closed)return;
+   closed=true;clearInterval(pulse);
+   window.removeEventListener('pagehide',fail);
+   try{conn?.close()}catch{}try{peer?.destroy()}catch{}
+   handlers.end(reason||'Đã ngắt điều khiển.');
+ }
+ function send(data){
+   if(closed||!conn?.open)return;
+   out=out.then(async()=>{
+     const packet=await channel.seal(data);
+     if(!closed&&conn.open)conn.send(packet);
+   }).catch(fail);
+ }
+ const api={send,stop,confirm(){verified=true;previous=Date.now()},get active(){return !closed}};
+ function wire(c){
+   if(closed||conn||c.serialization!=='json'){c.close();return}
+   conn=c;
+   c.on('error',fail);c.on('close',fail);
+   c.on('data',packet=>{
+     input=input.then(async()=>{
+       if(closed)return;
+       const m=await channel.open(packet);
+       if(closed)return;
+       if(!verified&&Date.now()>expiry)return stop('Mã đã hết hạn. Hãy tạo mã mới.');
+       previous=Date.now();
+       if(m.type==='bye')return stop('Thiết bị kia đã ngắt kết nối.');
+       if(m.type!=='ping')await handlers.receive(m,api);
+     }).catch(fail);
+   });
+   c.on('open',()=>{
+     if(closed)return;
+     opened=true;previous=Date.now();handlers.ready(api);
+   });
+ }
+ const pulse=setInterval(()=>{
+   const now=Date.now();
+   if(!verified&&now>expiry)return stop('Mã ghép đôi đã hết hạn. Hãy tạo mã mới.');
+   if(now>limit)return stop('Đã hết phiên 90 phút. Hãy ghép lại nếu cần.');
+   if(!opened&&now-previous>24000&&(!host||!peer?.open||conn))return stop('Chưa kết nối được. Thử cùng Wi-Fi, kiểm tra Internet rồi tạo mã mới.');
+   if(opened&&now-previous>13000)return fail();
+   if(opened)send({type:'ping'});
+   handlers.tick?.(api,verified);
+ },1600);
+ window.addEventListener('pagehide',fail);
+ (async()=>{
+   await loadPeer();channel=await session(secret,host);
+   if(closed)return;
+   peer=new window.Peer(host?channel.id:'elsphone-'+hex(random(18)),{secure:true,debug:0});
+   peer.on('error',err=>{if(!opened)stop(err?.type==='peer-unavailable'?'Không tìm thấy laptop. Hãy quét mã mới.':'Không mở được kết nối. Kiểm tra Internet hoặc thử mạng khác.')});
+   peer.on('disconnected',()=>{if(!opened)fail()});
+   peer.on('connection',c=>{if(host)wire(c);else c.close()});
+   peer.on('open',()=>{
+     if(closed||conn)return;
+     if(host)handlers.show();
+     else wire(peer.connect(channel.id,{reliable:true,serialization:'json'}));
+   });
+ })().catch(e=>stop(e.message||network));
+ return api;
+}
+const replies=['Đúng','Chưa đầy đủ','Chưa đúng','Chưa trả lời'];
+const participation=['Chủ động','Hợp tác','Cần khuyến khích','Cần nhắc nhở'];
+const steps=['Warm-up','Explore','Practice','Application','Wrap-up'];
+function button(text,fn,kind=''){
+ const b=D.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;b.className=kind;return b;
+}
+function mount(host){
+ if(D.body.dataset.audience!=='teacher'||!by('ep-tools')||by('ep-phone'))return;
+ let link=null,dialog=null;
+ const trigger=button('Điện thoại',show);trigger.id='ep-phone';
+ by('ep-stop').before(trigger);
+ function close(){dialog?.close();dialog?.remove();dialog=null}
+ function stop(reason){link?.stop(reason);close()}
+ function show(){
+   if(!host.active())return;
+   if(dialog)return;
+   dialog=D.createElement('dialog');
+   dialog.style.cssText='box-sizing:border-box;width:min(440px,94vw);max-height:90dvh;overflow:auto;background:white;color:#133e3b;padding:21px;border:1px solid #cee6df;border-radius:20px;text-align:center;font:16px/1.45 system-ui';
+   D.body.append(dialog);
+   dialog.addEventListener('cancel',e=>{e.preventDefault();if(link&&!link.paired)stop();else close()});
+   dialog.showModal();
+   if(link?.paired)return panel('Điện thoại đang điều khiển','Cô có thể ngắt ngay ở đây. Kết thúc chiếu cũng sẽ ngắt kết nối.',button('Tiếp tục dạy',close),button('Ngắt kết nối',()=>stop()));
+   panel('Điều khiển bằng điện thoại','Chỉ mở mã trên laptop riêng. Tránh chế độ Nhân đôi. Hai máy cần Internet để ghép đôi qua PeerJS. Thông tin kết nối mạng được dùng để thiết lập WebRTC. Danh sách lớp và tên học sinh ở lại laptop.',button('Tạo mã QR',pair,'primary'),button('Đóng',close));
+ }
+ function panel(title,text,...items){
+   if(!dialog)return;
+   const h=D.createElement('h2'),p=D.createElement('p');
+   h.textContent=title;h.style.cssText='font-size:21px;margin:0';p.textContent=text;
+   for(const el of items)el.style.margin='5px';
+   dialog.replaceChildren(h,p,...items);
+ }
+ function pair(){
+   if(!host.active()||link)return;
+   if(!window.crypto?.getRandomValues)return panel('Cần kết nối an toàn','Mở trang giáo viên trên website chính thức.',button('Đóng',close));
+   if(window.screen.isExtended===false&&!confirm('Máy chưa nhận diện màn hình mở rộng. Chỉ tiếp tục nếu học sinh không thấy màn hình laptop.'))return;
+   const secret=b64(random(32)),cancel=button('Hủy ghép đôi',()=>stop());
+   const base=location.protocol==='https:'?new URL('remote.html',location.href).href:'https://dophuc2407.github.io/english7/he_thong/remote.html';
+   const sid=host.owner(),until=Date.now()+120000;
+   let challenge='',last=0,paused=false,snapshot='',ticket='',stamp=0;
+   let previousTicket='',oldUntil=0;
+   const safe=()=>host.active()&&sid===host.owner();
+   function state(api,ack=0,note=''){
+     if(!safe())return stop('Đã ngắt khi đổi lớp hoặc kết thúc chiếu.');
+     const info=host.status();
+     const rev=JSON.stringify([info.unit,info.lesson,info.stage,info.tab,info.pick,info.mode,info.ready]);
+     if(snapshot!==rev||!ticket||Date.now()-stamp>5500){
+       previousTicket=snapshot===rev?ticket:'';oldUntil=stamp+7500;
+       ticket=b64(random(12));stamp=Date.now();snapshot=rev;
+     }
+     api.send({type:'state',info,ticket,ack,note});
+   }
+   panel('Đang tạo mã…','Giữ cửa sổ này mở.',cancel);
+   link=connect(secret,true,{
+     show(){
+       if(!safe())return stop();
+       const canvas=D.createElement('canvas');
+       canvas.style.cssText='display:block;background:white;padding:10px;width:min(280px,70vw);max-width:100%;height:auto;margin:auto';
+       window.ELS_DRAW_QR(canvas,base+'#'+secret,360);
+       panel('Quét bằng camera điện thoại','Mã dùng một lần, có hiệu lực 2 phút. Trên điện thoại, bấm Kết nối.',canvas,cancel);
+       canvas.style.margin='auto';
+     },
+     ready(){panel('Đã nhận kết nối','Đang kiểm tra mã ghép đôi…',cancel)},
+     tick(api,paired){
+       if(!safe())return stop();
+       if(paired&&!paused)state(api);
+     },
+     async receive(m,api){
+       if(!safe())return stop();
+       if(!api.paired){
+         if(challenge||m.type!=='hello'||!/^\d{4}$/.test(m.code))return stop();
+         challenge=m.code;
+         panel('Xác nhận mã '+challenge,'Chỉ cho phép khi điện thoại của cô hiện đúng bốn số này.',
+           button('Đúng mã · Cho phép',()=>{
+             if(!api.active||!safe()||Date.now()>until)return stop('Mã đã hết hạn.');
+             api.confirm();api.paired=true;close();trigger.textContent='● Điện thoại';state(api);
+           },'primary'),cancel);
+         return;
+       }
+       if(m.type!=='cmd'||!Number.isSafeInteger(m.id)||m.id<=last||typeof m.action!=='string')return;
+       last=m.id;paused=true;
+       const now=Date.now();
+       let note='Bài đã thay đổi. Kiểm tra lại rồi bấm lại.';
+       const info=host.status(),rev=JSON.stringify([info.unit,info.lesson,info.stage,info.tab,info.pick,info.mode,info.ready]);
+       if(m.action==='cover'||(rev===snapshot&&ticket&&((m.ticket===ticket&&now-stamp<7500)||(m.ticket===previousTicket&&previousTicket&&now<oldUntil)))){
+         try{note=await host.execute(m.action,m.value,info)||''}catch{note='Không thực hiện được. Kiểm tra trên laptop.'}
+       }
+       paused=false;
+       if(api.active)state(api,m.id,note);
+     },
+     end(message){
+       const paired=link?.paired;
+       link=null;trigger.textContent='Điện thoại';host.clear();
+       if(!host.active()||paired||!dialog){close();if(host.active())window.ELS_TOAST(message,'info',3800);return}
+       panel('Ghép đôi đã dừng',message,button('Tạo mã mới',pair,'primary'),button('Đóng',close));
+     }
+   });
+ }
+ return {stop};
+}
+function phone(){
+ let secret=location.hash.slice(1),link,info,ticket='',n=0,pending=0,last=0,noteTimer;
+ if(secret)history.replaceState(null,'',location.pathname);
+ const label=(k,v)=>by(k).textContent=v;
+ const hide=(k,v)=>by(k).hidden=v;
+ const cmd=(name,value)=>{
+   if(!link?.active||!info||!ticket)return;
+   if(pending&&name!=='cover')return notify('Đang chờ laptop…');
+   if(Date.now()-last>5200)return notify('Chờ kết nối lại. Lệnh chưa gửi.');
+   if(!info.ready&&name!=='cover')return notify('Chờ mở bài hoặc đóng hộp thoại trên laptop.');
+   pending=++n;link.send({type:'cmd',id:n,ticket,action:name,value});
+ };
+ function notify(t){
+   clearTimeout(noteTimer);label('notice',t);
+   noteTimer=setTimeout(()=>label('notice',''),3800);
+ }
+ const choices={reply:-1,part:-1};
+ function choose(key,i){
+   choices[key]=i;
+   Array.from(by(key).children).forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)));
+   by('save').disabled=choices.reply<0&&choices.part<0;
+ }
+ for(const [k,list] of Object.entries({reply:replies,part:participation})){
+   list.forEach((v,i)=>by(k).append(button(v,()=>choose(k,choices[k]===i?-1:i))));
+ }
+ for(const t of [30,60,120,180,300])by('times').append(button(t<60?t+' giây':t/60+' phút',()=>cmd('timer',t)));
+ for(const b of D.querySelectorAll('[data-cmd]'))b.onclick=()=>cmd(b.dataset.cmd);
+ steps.forEach((v,i)=>by('step').add(new Option((i+1)+'. '+v,i)));
+ by('step').onchange=e=>{const stage=+e.target.value;if(info)e.target.value=String(info.stage);cmd('stage',stage)};
+ by('cover').onclick=()=>cmd('cover');
+ by('live').onclick=()=>info&&cmd(info.mode==='live'?'hold':'live');
+ by('play').onclick=()=>cmd('play',+by('audio').value);
+ by('reveal').onclick=()=>cmd('answer',+by('answer').value);
+ by('pick').onclick=()=>{
+   if(!info)return;
+   if(info.pick&&!confirm('Gọi em khác và bỏ lượt chưa lưu?'))return;
+   cmd('pick');
+ };
+ by('save').onclick=()=>info&&cmd('save',{...choices,pick:info.pick});
+ by('locate').onclick=()=>cmd('locate',+by('question').value);
+ by('mark').onclick=()=>cmd('mark',+by('question').value);
+ function change(delta){
+   if(!info)return;
+   const name=delta===1?info.next:info.prev;
+   if(name&&confirm('Chuyển sang '+name+'? Màn hình sẽ được che.'+(info.pick?' Lượt gọi chưa lưu sẽ bị bỏ.':'')))cmd('lesson',delta);
+ }
+ by('before').onclick=()=>change(-1);by('after').onclick=()=>change(1);
+ function options(id,count,prefix,auto,reset){
+   const sel=by(id);
+   if(!reset&&sel.dataset.count===String(count))return;
+   sel.dataset.count=count;sel.replaceChildren();
+   if(!count)sel.add(new Option('Chưa có trong hoạt động này',-1));
+   else{
+     if(auto)sel.add(new Option(auto,-1));
+     for(let i=0;i<count;i++)sel.add(new Option(prefix+(i+1),i));
+   }
+   sel.disabled=!count;
+ }
+ function refresh(m){
+   const x=m.info;
+   const reset=['unit','lesson','stage','tab'].some(k=>info?.[k]!==x[k]);
+   if(x.pick!==info?.pick){choose('reply',-1);choose('part',-1)}
+   if(!info){hide('intro',true);hide('pad',false);link.confirm();label('pending','');secret=''}
+   last=Date.now();info=x;ticket=m.ticket;
+   if(m.ack===pending){pending=0;if(m.note)notify(m.note)}
+   label('mode',({cover:'Đang che',live:'Đang chiếu',hold:'Đang giữ hình'})[x.mode]);
+   if(reset){label('title',x.title);by('step').value=String(x.stage)}
+   label('tab',x.tab>=0?'Hoạt động '+(x.tab+1)+' / '+x.tabs:'Bước '+(x.stage+1)+' / 5');
+   label('classMode',x.real?'Dạy thật':'Không ghi sổ');
+   label('live',x.mode==='live'?'Giữ hình':x.mode==='hold'?'Bỏ giữ hình':'Chiếu bài');
+   by('cover').disabled=x.mode==='cover';by('zoom').disabled=x.mode!=='live';label('zoom',x.zoom?'Thu nhỏ':'Phóng to');
+   options('audio',x.sounds,'Audio ',null,reset);hide('audio',x.sounds<2);
+   label('play',x.playing?'Đang phát':x.sounds?'▶ Phát audio':'Không có audio');by('play').disabled=!x.sounds;
+   options('answer',x.answers,'Đáp án / mẫu ','Tiếp theo trên màn hình',reset);hide('answer',x.answers<2);
+   label('count',x.answers?x.opened+' / '+x.answers+' đã mở':'Chưa có ở mục này');
+   by('hide').disabled=!x.opened;by('reveal').disabled=x.answers===x.opened;
+   label('number',x.number?'Số thứ tự '+x.number:'Gọi học sinh');
+   by('pick').disabled=!x.real||x.mode!=='live';
+   label('pickerHelp',!x.real?'Gọi tên và ghi nhận chỉ dùng khi đang dạy thật.':x.mode!=='live'?'Chiếu bài để gọi tên.':'Theo thứ tự trong danh sách Gọi tên. Chỉ tên được chiếu, kết quả giữ riêng.');
+   hide('record',!x.pick);label('clock',x.time);label('timerToggle',x.running?'Tạm dừng':'Tiếp tục');
+   options('question',x.questions,'Câu ',null,reset);
+   by('locate').disabled=!x.questions;by('mark').disabled=!x.questions||!x.real;
+   by('before').disabled=!x.prev;by('after').disabled=!x.next;
+   signal();
+ }
+ function signal(){
+   if(!info)return;
+   const stale=Date.now()-last>5200;
+   label('network',stale?'Đang mất tín hiệu':pending?'Đang gửi…':info.ready?'Đã kết nối':'Chờ laptop');
+   by('network').classList.toggle('off',stale);
+ }
+ by('disconnect').onclick=()=>link?.stop();
+ if(!validKey(secret)){
+   if(secret)label('explain','Mã không hợp lệ. Hãy lấy mã mới trên laptop.');
+   return;
+ }
+ hide('guide',true);hide('join',false);
+ label('explain','Chỉ kết nối nếu cô vừa quét mã từ laptop của mình.');
+ by('join').onclick=()=>{
+   hide('join',true);hide('disconnect',false);label('headline','Đang kết nối…');
+   const code=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000);
+   link=connect(secret,false,{
+     ready(api){
+       label('headline','Xác nhận trên laptop');label('explain','So sánh mã rồi bấm Đúng mã · Cho phép trên laptop.');label('pending',code);
+       api.send({type:'hello',code});
+     },
+     receive(m){if(m.type==='state'&&m.info&&m.ticket)refresh(m)},
+     tick:signal,
+     end(reason){
+       info=null;ticket='';secret='';hide('intro',false);hide('guide',false);hide('pad',true);hide('disconnect',true);
+       label('headline','Đã ngắt kết nối');label('pending','');label('explain',reason);
+       window.scrollTo(0,0);
+     }
+   });
+ };
+}
+if(D.body.dataset.remote==='phone')phone();
+else if(D.body.dataset.audience==='teacher')window.ELS_REMOTE=Object.freeze({mount});
+})();
