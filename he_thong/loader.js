@@ -78,12 +78,70 @@
 })();
 window.ELS_TEMPLATES=new Proxy({},{get:(_,k)=>window.ELS_MODULES[window.ELS_ACTIVE_UNIT]?.[k]});
 window.ELS_FILL_NATIVE=(T,blocks)=>T.native.replace(/@@BLOCK:([^@]+)@@/g,(_,id)=>JSON.stringify(blocks[id]||{}).replace(/</g,'\\u003c'));
+// Each generated HTML/SCORM page carries its own guards, including the inner lesson.
+// Leave the directory tiles in place: the native bridge uses their order to start a lesson.
+window.ELS_TASK_STYLE='<style id="assigned-portal">html body #home-page,html body #footer,html body #back-hk1,html body #home-button,html body #standalone,html body #lesson-switch,html body label:has(>#lesson-switch),html body #backup-button,html body #els-btn-vocab-game{display:none!important}#work-title:before{content:"Bài được giao · ";color:#116961}</style>';
+function guardAssignment(lesson){
+ const forbidden='#home,#teacher,#start,#u12-before,#launch-challenge,.outline-home,#lessonPicker,.lesson-picker';
+ function other(button){
+   if(!button)return false;
+   const name=button.textContent.trim();
+   return /^(?:←\s*)?All lessons\b|^(?:Next lesson|(?:Next:\s*)?Buổi 2\s*[–-]\s*Tuần)/i.test(name);
+ }
+ function block(event){
+   const node=event.target;
+   if(!node?.closest)return;
+   const tile=node.closest('.lesson-tile');
+   if(node.closest(forbidden)||other(node.closest('button'))||
+       (tile&&tile!==document.getElementById('lessons')?.children[lesson-1])){
+     event.preventDefault();event.stopImmediatePropagation();
+   }
+ }
+ for(const type of ['click','change','input'])document.addEventListener(type,block,true);
+ function clean(){
+   const home=document.getElementById('home');
+   if(home&&!home.disabled){home.disabled=true;home.tabIndex=-1}
+   const picker=document.getElementById('lessonPicker');
+   if(picker){
+     picker.disabled=true;
+     for(const opt of Array.from(picker.options))if(Number(opt.value)!==lesson)opt.remove();
+   }
+   for(const b of document.querySelectorAll('#screen button')){
+     if(other(b))b.setAttribute('data-other-lesson','');
+     else b.removeAttribute('data-other-lesson');
+   }
+ }
+ document.addEventListener('DOMContentLoaded',()=>{
+   clean();
+   const screen=document.getElementById('screen');
+   if(screen)new MutationObserver(clean).observe(screen,{childList:true,subtree:true,characterData:true});
+ },{once:true});
+}
+window.ELS_LIMIT_LESSON=(source,lesson)=>{
+ if(!Number.isInteger(lesson)||lesson<1||lesson>9)throw Error('Số tiết không hợp lệ.');
+ const head='<style id="assigned-lesson">html body #screen .lesson-picker,html body :is(#teacher,#hero,#start,#directory,.lesson-directory,.revision-history,#lessons,#nav-title,#lessonPicker,.lesson-picker,.outline-home,#u12-before,#launch-challenge,[data-other-lesson]),body:not([data-view="lesson"]):not([data-view="weekly-practice"]) #screen{display:none!important}</style>'+
+   '<script>('+guardAssignment.toString()+')('+lesson+');<\/script>';
+ // Units 4 and 5 switch views. Other units render from state.lesson or S.lesson.
+ const view="if((view==='weekly-practice'?8:view)!=="+lesson+")return;";
+ return source.replace('<head>',()=>'<head>'+head)
+  .replace('function selectLesson(n){',m=>m+'if(n!=='+lesson+')return false;')
+  .replace(/function (?:home|teacherGuide6|guide)\(\)\{/g,m=>m+'return;')
+  .replace('function render(){resetTeachingLesson();','function render(){state.lesson='+lesson+';resetTeachingLesson();')
+  .replace(/function render\(\)\{(?=stop\(\);D.body.dataset.view=|if\(window.ELS_TEACHER_SESSION)/,m=>m+'S.lesson='+lesson+';')
+  .replace(/(?:function openView|openView=function)\(view,focus=true,\w+=0\)\{/g,m=>m+view)
+  .replace('openView=function(...args){',m=>m+'const view=args[0];'+view)
+  .replace(/button\('Next: '\+lessons\[n\]\[0\]\+' →',\(\)=>openView\(n\+1\),'primary'\)/g,"document.createTextNode('')");
+};
 let loadSerial=0;
-window.ELS_LOAD_LESSON=async(frame,url)=>{const request=++loadSerial;const match=url.match(/(?:unit|review)(\d+)\.html/),review=/review\d+\.html/.test(url),id=review?12+Number(match[1]):Number(match[1]);window.ELS_ACTIVE_UNIT=id;const hash=url.slice(url.indexOf('#')+1);frame.removeAttribute('src');
+window.ELS_LOAD_LESSON=async(frame,url)=>{const request=++loadSerial;const match=url.match(/(?:unit|review)(\d+)\.html/),review=/review\d+\.html/.test(url),id=review?12+Number(match[1]):Number(match[1]);const hash=url.slice(url.indexOf('#')+1);
+ const task=window.ELS_ASSIGNED,params=new URLSearchParams(hash);
+ if(task&&(task.unit!==id||task.lesson!==Number(params.get('lesson'))||params.get('audience')!=='student'))return;
+ window.ELS_ACTIVE_UNIT=id;frame.removeAttribute('src');
  if(!window.ELS_MODULES[id]){frame.srcdoc='<html lang="vi"><body style="font:20px system-ui;padding:30px">Đang mở nội dung tiết học…</body></html>';await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='modules/'+(review?'review':'unit')+match[1]+'.js';s.onload=resolve;s.onerror=()=>{frame.srcdoc='<p>Không tìm thấy tệp bài học. Hãy giải nén đầy đủ thư mục he_thong rồi mở index.html.</p>';reject(Error('Thiếu tệp bài học'))};document.head.append(s)})}
  if(request!==loadSerial)return;const T=window.ELS_MODULES[id],lead='<script>window.ELS_EXPORT_HASH='+JSON.stringify(hash)+';<\/script>';const isStudent=new URLSearchParams(hash).get('audience')==='student';const classroom=!isStudent&&window.ELS_CLASSROOM;
  // Bind the store once. A detached lesson cannot write into the newly selected class.
  let source=isStudent?T.native:T.nativeTeacher;
+ if(task)source=window.ELS_LIMIT_LESSON(source,task.lesson);
  let addon='';
  if(classroom){
    source=source.replace(/\b(?:window\.)?localStorage\b/g,'window.ELS_UNIT_STORE');
