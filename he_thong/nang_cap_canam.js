@@ -3039,6 +3039,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     const params=new URLSearchParams();
     params.set('unit',String(unitNum));
     params.set('lesson',String(lessonNum));
+    params.set('assigned',unitNum+'-'+lessonNum);
     if(opts.stage!==undefined&&opts.stage!==null&&Number(opts.stage)>0){
       params.set('stage',String(Number(opts.stage)));
     }
@@ -3093,7 +3094,34 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     return sp;
   }
 
+  // Shared lesson links (also old links without a sheet) are single-lesson sessions.
+  // A history entry created by the free-study menu remains free on refresh.
+  if(D.body.dataset.audience==='student'){
+    const p=getUrlQueryParams(),direct=(p.has('unit')||p.has('u'))&&(p.has('lesson')||p.has('l'));
+    const fromMenu=history.state?.elsFreeUrl===location.href;
+    if(p.has('assigned')||(direct&&(!fromMenu||p.has('sid')||p.has('sheet')))){
+      const cfg=JSON.parse(D.getElementById('course-config').textContent);
+      const u=parseUnitParam(p.get('unit')??p.get('u'),cfg);
+      const raw=p.get('lesson')??p.get('l'),n=Number(raw);
+      const valid=!!u&&/^\d+$/.test(raw)&&n>=1&&n<=u.lessons.length&&
+        (!p.has('assigned')||p.get('assigned')===u.n+'-'+n);
+      window.ELS_ASSIGNED=Object.freeze({unit:valid?u.n:0,lesson:valid?n:0});
+      D.head.insertAdjacentHTML('beforeend',window.ELS_TASK_STYLE);
+      if(!valid){
+        const alert=D.createElement('p');
+        alert.className='wrap';alert.setAttribute('role','alert');
+        alert.textContent='Liên kết bài được giao không hợp lệ. Em hãy xin lại đường dẫn từ giáo viên.';
+        D.body.prepend(alert);
+      }else{
+        const profile=D.createElement('button');
+        profile.textContent='Tên và lớp';profile.onclick=()=>openStudentProfileModal(false);
+        D.querySelector('#classroom .simple-nav')?.prepend(profile);
+      }
+    }
+  }
+
   function syncUrlWithLesson(unitNum,lessonNum){
+    if(window.ELS_ASSIGNED)return;
     if(!IS_WEB_MODE)return;
     try{
       const url=new URL(location.href);
@@ -3103,11 +3131,12 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
       url.searchParams.delete('l');
       url.searchParams.delete('stage');
       url.searchParams.delete('s');
-      history.replaceState(null,'',url.pathname+url.search);
+      history.replaceState(D.body.dataset.audience==='student'?{elsFreeUrl:url.origin+url.pathname+url.search}:null,'',url.pathname+url.search);
     }catch{}
   }
 
   function clearLessonFromUrl(){
+    if(window.ELS_ASSIGNED)return;
     if(!IS_WEB_MODE)return;
     try{
       const url=new URL(location.href);
@@ -3120,6 +3149,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
   }
 
   function tryOpenDeepLink(){
+    if(window.ELS_ASSIGNED?.unit===0)return true;
     if(deepLinkConsumed)return false;
     const br=window.ELS_BRIDGE;
     if(!br)return false;
@@ -3288,7 +3318,7 @@ window.ELS_ENHANCE_HOME_V2_REFRESH=()=>window.ELS_ENHANCE_HOME?.();
     btn.type='button';
     btn.className='els-ttool';
     btn.textContent='🔗 Chép link HS';
-    btn.title='Sao chép đường link riêng của tiết học này để gửi cho học sinh';
+    btn.title='Học sinh chỉ mở được tiết này trong liên kết được giao';
     btn.onclick=toggleShareLinkPop;
     const sheetBtn=nav.querySelector('#els-btn-sheet-cfg');
     if(sheetBtn)sheetBtn.insertAdjacentElement('afterend',btn);
