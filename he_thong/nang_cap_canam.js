@@ -6855,6 +6855,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     <button type="button" id="ep-freeze" title="Giữ hình hiện tại cho lớp để xem riêng trên laptop">Giữ hình · Xem riêng</button>
     <button type="button" id="ep-cover">Che màn hình</button>
     <button type="button" id="ep-laser" aria-pressed="false">◉ Laser</button>
+    <button type="button" id="ep-fit" aria-pressed="true" title="Tự căn phần bài theo tivi. Bấm để chuyển sang xem cả trang.">Vừa TV</button>
     <button type="button" id="ep-zoom" aria-pressed="false">＋ Phóng to</button>
     <button type="button" id="ep-move">Chuyển sang TV</button>
     <button type="button" id="ep-stop">Kết thúc chiếu</button>
@@ -6862,7 +6863,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   frame.before(bar);
   const audiencePage=`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>English Learning Studio 7 · Màn hình lớp</title>
   <style>
-   *{box-sizing:border-box}body{margin:0;background:#102934;color:#fff;font:600 20px/1.4 system-ui;overflow:hidden;user-select:none}
+   *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:#fffefa;color:#fff;font:600 20px/1.4 system-ui;overflow:hidden;user-select:none}
    [hidden]{display:none!important}#surface{position:absolute;inset:0;overflow:hidden}
    #mirror{position:absolute;top:0;left:0;border:none;transform-origin:0 0;pointer-events:none;background:#fffefa}
    #veil{position:fixed;inset:0;background:radial-gradient(ellipse at 17% 12%,#286968,transparent 56%),linear-gradient(145deg,#16404b,#0a2635);display:grid;place-content:center;justify-items:center;text-align:center;padding:5vw}
@@ -6899,6 +6900,10 @@ window.ELS_LEARNING_DATA=Object.freeze({
     freeze.setAttribute('aria-pressed',String(held));
     by('ep-live').hidden=s.mode!=='cover';
     by('ep-cover').disabled=s.mode==='cover';
+    const fitButton=by('ep-fit');
+    fitButton.disabled=!live||!!(s.pick||s.crop);
+    fitButton.setAttribute('aria-pressed',String(!!s.autoFit));
+    fitButton.title=s.autoFit?'Đang căn bài theo tivi. Bấm để xem cả trang.':'Đang xem cả trang. Bấm để căn bài theo tivi.';
     by('ep-laser').disabled=!live;by('ep-zoom').disabled=!live;
     by('ep-laser').setAttribute('aria-pressed',String(s.laser));
     by('ep-zoom').setAttribute('aria-pressed',String(!!(s.crop||s.pick)));
@@ -6914,7 +6919,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const prev=s;s=null;
     phone?.stop('Đã kết thúc chiếu.');
     prev.pick?.remove();prev.watch?.disconnect();prev.events.abort();prev.listeners?.abort();
-    clearInterval(prev.pulse);clearTimeout(prev.paint);clearTimeout(prev.nameTimer);
+    clearInterval(prev.pulse);clearTimeout(prev.paint);clearTimeout(prev.imageFit);clearTimeout(prev.nameTimer);
     try{if(!prev.win.closed&&prev.win.document===prev.out)prev.win.close();}catch{}
     bar.hidden=true;start.setAttribute('aria-pressed','false');start.textContent='▣ Diễn giả';
   }
@@ -6946,6 +6951,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(!key&&node.matches('.teacher-only,.u4-teacher-only'))return null;
     if(key&&node.hidden)return null;
     const out=to.importNode(node,false);
+    s.twins.set(node,out);
     for(const a of [...out.attributes]){
       if(/^on|^data-(?:key|answer|correct|solution|student|teacher|email|token)|^(?:href|xlink:href|autofocus|srcdoc|formaction|action|target|srcset|contenteditable|nonce)$/i.test(a.name)||
          (a.name==='src'&&(node.tagName!=='IMG'||!/^data:image\/|^blob:/i.test(a.value))))out.removeAttribute(a.name);
@@ -6961,20 +6967,73 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(node.scrollTop||node.scrollLeft)scrolls.push([node,out]);
     return out;
   }
+  // v16.3 · Vừa TV. Keep the lesson's line wrapping, but use the audience
+  // window's own height. Only the sanitised copy is laid out on resize.
   function fit(){
-    if(!valid()||!s.box)return;
-    const b=s.box,view=s.visibleCrop||{x:0,y:0,w:b.w,h:b.h};
-    const W=s.win.innerWidth,H=s.win.innerHeight,k=Math.min(W/view.w,H/view.h);
-    const x=(W-k*view.w)/2,y=(H-k*view.h)/2;
-    s.geom={k,dx:x-k*view.x,dy:y-k*view.y};
-    display('mirror').style.transform='translate('+s.geom.dx+'px,'+s.geom.dy+'px) scale('+k+')';
-    display('surface').style.clipPath='inset('+Math.max(0,y)+'px '+Math.max(0,x)+'px)';
-    if(!s.laser)display('dot').hidden=true;
+    if(!valid()||!s.box||s.mode==='cover')return;
+    const b=s.box,W=s.win.innerWidth,H=s.win.innerHeight,mirror=display('mirror');
+    if(!(W>0&&H>0))return;
+    const auto=s.autoFit&&!s.visibleCrop,root=s.copy.documentElement;
+    const activity=auto&&s.copy.querySelector('#screen .classroom-content');
+    const rect=activity&&activity.getBoundingClientRect();
+    const focus=rect&&rect.width>=b.w*.45&&rect.left>=0&&rect.right<=b.w+1&&rect.height>0;
+    if(focus)root.setAttribute('data-ep-activity','');
+    else root.removeAttribute('data-ep-activity');
+    let k,dx,dy,clip='none';
+    if(auto){
+      // Keep the complete question column, with a small margin for its border.
+      const r=focus&&activity.getBoundingClientRect();
+      const left=r?Math.max(0,r.left-6):0,right=r?Math.min(b.w,r.right+6):b.w;
+      k=W/(right-left);dx=-left*k;dy=0;
+      // When a short lesson fits entirely on the laptop there is no scroll
+      // gesture to reveal the last line. Leave paper margins if needed.
+      if(r&&s.position?.end===0&&r.height>0&&r.height+r.top+s.copy.defaultView.scrollY>H/k){
+        k=H/(r.height+r.top+s.copy.defaultView.scrollY+2);dx=(W-(right+left)*k)/2;
+      }
+      mirror.style.height=Math.ceil(H/k)+'px';
+    }else{
+      // Manual region and full-page view retain the laptop coordinates.
+      mirror.style.height=b.h+'px';
+      const v=s.visibleCrop||{x:0,y:0,w:b.w,h:b.h};
+      k=Math.min(W/v.w,H/v.h);
+      const x=Math.max(0,(W-k*v.w)/2),y=Math.max(0,(H-k*v.h)/2);
+      dx=x-k*v.x;dy=y-k*v.y;clip='inset('+y+'px '+x+'px)';
+    }
+    s.geom={k,dx,dy,auto,focus:!!focus};
+    mirror.style.transform='translate('+dx+'px,'+dy+'px) scale('+k+')';
+    display('surface').style.clipPath=clip;
+    display('dot').hidden=true;
+    syncScroll();
   }
   function syncScroll(){
-    if(!valid()||s.mode!=='live'||!s.copy||s.copySource!==s.src)return;
-    const a=s.src.defaultView,b=s.copy.defaultView;
-    if(a&&b)b.scrollTo(a.scrollX,a.scrollY);
+    if(!valid()||!s.copy||!s.geom||s.mode==='cover')return;
+    const target=s.copy.defaultView;
+    if(!target)return;
+    // A frozen screen must never read a later activity or private scroll.
+    if(s.mode==='live'&&s.copySource===s.src){
+      const a=s.src.defaultView;
+      if(!a)return;
+      const block=s.src.querySelector('#screen .classroom-content');
+      s.position={x:a.scrollX,y:a.scrollY,top:block?block.getBoundingClientRect().top+a.scrollY:0,
+        end:Math.max(0,(s.src.scrollingElement?.scrollHeight??Infinity)-a.innerHeight)};
+    }
+    const p=s.position;if(!p)return;
+    let y=p.y;
+    if(s.geom.auto){
+      const from=s.geom.focus?p.top:0;
+      const end=Math.max(0,(s.copy.scrollingElement?.scrollHeight??Infinity)-target.innerHeight);
+      y=Math.max(0,y-from);
+      // Align at the start and end without spreading the offset over long texts.
+      if(Number.isFinite(end)&&p.end>0){
+        const range=Math.max(0,p.end-from);
+        const tail=Math.min(range,Math.max(120,3*Math.abs(end-range)));
+        if(range===0)y=end*p.y/p.end;
+        else if(y>range-tail)y+=(end-range)*(y-range+tail)/tail;
+        y=Math.min(end,Math.max(0,y));
+      }
+    }
+    target.scrollTo(p.x,y);
+    if(s.laser)display('dot').hidden=true;
   }
   function paint(){
     if(!valid()||s.mode!=='live')return;
@@ -6990,13 +7049,26 @@ window.ELS_LEARNING_DATA=Object.freeze({
       if(s.box&&(width!==s.box.w||height!==s.box.h)&&s.crop){
         if(s.crop.x+s.crop.w>width||s.crop.y+s.crop.h>height)s.crop=null;
       }
-      view.style.width=width+'px';view.style.height=height+'px';
+      view.style.width=width+'px';
       s.box={w:width,h:height};s.visibleCrop=s.crop;controls();
       const sheet=[...src.head.querySelectorAll('style')].map(n=>n.textContent).join('\n');
       if(s.sheet!==sheet||s.copy!==to){
         const css=to.createElement('style');
-        css.textContent=sheet+'\nhtml,body{scroll-behavior:auto!important}*{transition:none!important;caret-color:transparent!important}html{pointer-events:none}::-webkit-scrollbar{background:transparent}';
+        css.textContent=sheet+'\nhtml,body{scroll-behavior:auto!important}*{transition:none!important;caret-color:transparent!important}html{pointer-events:none}::-webkit-scrollbar{background:transparent}'+
+          '\nhtml[data-ep-activity] body>header.top,html[data-ep-activity] body #screen .classroom-title{display:none!important}'+
+          'html[data-ep-activity] body #screen .classroom-rail{visibility:hidden!important}'+
+          'html[data-ep-activity] body>main.wrap,html[data-ep-activity] body #screen{padding-top:0!important}';
         to.head.replaceChildren(css);s.sheet=sheet;
+      }
+      if(s.copy!==to){
+        const session=s;
+        to.addEventListener('load',e=>{
+          if(s!==session||s.copy!==to||e.target.tagName!=='IMG'||!e.target.isConnected||s.imageFit)return;
+          s.imageFit=setTimeout(()=>{
+            session.imageFit=0;
+            if(s===session&&s.copy===to&&s.mode==='live')fit();
+          },30);
+        },{capture:true,signal:s.events.signal});
       }
       s.copy=to;s.copySource=src;
       for(const [a,b] of [[src.documentElement,to.documentElement],[src.body,to.body]]){
@@ -7008,6 +7080,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       const top=src.querySelector('body > header.top'),screen=src.getElementById('screen'),main=to.createElement('main');
       main.className=screen.closest('main')?.className||'wrap';
       const nodes=[],scrolls=[];
+      s.twins=new WeakMap();
       if(top){
         const banner=to.createElement('header');banner.className='top';
         const pad=to.createElement('div');pad.className='wrap';
@@ -7020,7 +7093,8 @@ window.ELS_LEARNING_DATA=Object.freeze({
       main.append(copy);nodes.push(main);to.body.replaceChildren(...nodes);
       display('surface').hidden=false;
       for(const [a,b] of scrolls){b.scrollTop=a.scrollTop;b.scrollLeft=a.scrollLeft;}
-      fit();syncScroll();
+      s.position={end:Math.max(0,(src.scrollingElement?.scrollHeight??Infinity)-height)};
+      fit();
       display('veil').hidden=true;
       syncExtras();
     }catch{shield('Không vẽ được bài. Thử mở lại Diễn giả trong Chrome hoặc Edge.');}
@@ -7043,7 +7117,16 @@ window.ELS_LEARNING_DATA=Object.freeze({
   function point(e){
     if(!valid()||s.mode!=='live'||!s.laser||!s.geom||s.pick)return;
     const {dx,dy,k}=s.geom,dot=display('dot');
-    dot.hidden=false;dot.style.left=(dx+e.clientX*k)+'px';dot.style.top=(dy+e.clientY*k)+'px';
+    let x=e.clientX,y=e.clientY;
+    if(s.geom.auto){
+      const twin=s.twins.get(e.target);
+      if(twin){
+        if(s.geom.focus&&!twin.closest('.classroom-content')){dot.hidden=true;return;}
+        const origin=e.target.getBoundingClientRect(),dest=twin.getBoundingClientRect();
+        x+=dest.left-origin.left;y+=dest.top-origin.top;
+      }else if(s.geom.focus){dot.hidden=true;return;}
+    }
+    dot.hidden=false;dot.style.left=(dx+x*k)+'px';dot.style.top=(dy+y*k)+'px';
   }
   function bindSource(){
     if(!s)return;
@@ -7142,7 +7225,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     try{
       const out=win.document;
       out.open();out.write(audiencePage);out.close();
-      const current=s={win,out,mode:'cover',events:new AbortController(),src:null,laser:false};
+      const current=s={win,out,autoFit:true,mode:'cover',events:new AbortController(),src:null,laser:false};
       const options={signal:s.events.signal};
       start.setAttribute('aria-pressed','true');bar.hidden=false;
       const full=display('full');
@@ -7185,6 +7268,10 @@ window.ELS_LEARNING_DATA=Object.freeze({
   by('ep-freeze').onclick=()=>s?.mode==='hold'?live():hold();
   by('ep-cover').onclick=()=>shield('Màn hình lớp đang che. Bấm Chiếu bài khi sẵn sàng.');
   by('ep-laser').onclick=()=>{if(!valid()||s.mode!=='live')return;s.laser=!s.laser;display('dot').hidden=true;controls();};
+  by('ep-fit').onclick=()=>{
+    if(!valid()||s.mode!=='live'||s.pick||s.crop)return;
+    s.autoFit=!s.autoFit;controls();fit();
+  };
   by('ep-zoom').onclick=zoom;
   by('ep-stop').onclick=release;
   by('ep-move').onclick=move;
@@ -7319,15 +7406,19 @@ window.ELS_LEARNING_DATA=Object.freeze({
       case 'live':live();break;
       case 'hold':hold();break;
       case 'up':case 'down':{
-        const w=v.doc.defaultView;w.scrollBy({top:(action==='up'?-1:1)*w.innerHeight*.65,behavior:'smooth'});break;
+        const w=v.doc.defaultView,step=Math.min(w.innerHeight,s.win.innerHeight/(s.geom?.k||1));
+        w.scrollBy({top:(action==='up'?-1:1)*step*.65,behavior:'smooth'});break;
       }
       case 'zoom':{
         if(s.mode!=='live')return 'Chỉ phóng to khi đang chiếu.';
         if(s.crop){zoom();break}
         const {innerWidth:w,innerHeight:h}=v.doc.defaultView;
         const target=[...v.root.querySelectorAll('.classroom-content>section')].find(shown)?.getBoundingClientRect();
-        const width=w*.68,height=h*.68;
-        s.crop={x:Math.max(0,Math.min(w-width,(target?target.left+target.width/2:w/2)-width/2)),y:(h-height)*.54,w:width,h:height};
+        const ratio=s.win.innerWidth/Math.max(1,s.win.innerHeight)||w/h;
+        const width=Math.min((target?.width||w)*.72,w*.72,h*.88*ratio),height=width/ratio;
+        const midX=target?.width?target.left+target.width/2:w/2;
+        const midY=target&&target.top>0&&target.top<h?(h+target.top)/2:h/2;
+        s.crop={x:Math.max(0,Math.min(w-width,midX-width/2)),y:Math.max(0,Math.min(h-height,midY-height/2)),w:width,h:height};
         s.visibleCrop=s.crop;fit();controls();break;
       }
       case 'answer':case 'hide':{
