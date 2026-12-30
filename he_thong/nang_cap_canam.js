@@ -2110,7 +2110,7 @@ function togglePickerPop(forceDoc){
         <span style="font-size:11.5px;color:#5a6965">${getViDateStr()}</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0">
-        <button id="els-ev-private" type="button" class="els-v2-btn" aria-expanded="false" aria-controls="els-ev-detail" style="font-size:13px;padding:6px 10px">🔒 Ghi riêng</button>
+        <button id="els-ev-private" type="button" class="els-v2-btn" aria-expanded="false" aria-controls="els-ev-detail" style="font-size:13px;padding:6px 10px">Hiện nhận xét</button>
         <span id="els-ev-quick" tabindex="0" role="group" aria-label="Ghi nhanh bằng phím khi trình chiếu" style="flex:1;font-size:12px;line-height:1.4;padding:4px;color:#28554f;border-radius:6px">A–D · 1–4 · Enter lưu</span>
       </div>
       <div id="els-ev-detail" style="display:none">
@@ -2147,9 +2147,9 @@ function togglePickerPop(forceDoc){
       <div style="display:flex;gap:6px;margin-top:6px">
         <input id="els-ev-note" type="text" maxlength="1800" placeholder="Ghi chú (tùy chọn)" style="flex:1;min-width:0;padding:5px 8px;border:1px solid #b9cbc4;border-radius:7px;font-size:12.5px;background:#fff;color:#1b2d29">
       </div>
-      <div style="margin:5px 0;font-size:11.5px;color:#36605d">Chọn lại để bỏ chọn. Khi ẩn, bấm A–D hoặc 1–4 để ghi nhanh. Backspace xóa hai lựa chọn.</div>
+      <div style="margin:5px 0;font-size:11.5px;color:#36605d">Chọn lại để bỏ chọn. Phím Backspace xóa lựa chọn trả lời và tham gia khi đang ghi nhanh.</div>
       </div>
-      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;position:sticky;bottom:0;z-index:2;padding:5px 0;background:#f3faf8;border-top:1px solid #c5dfd9">
         <button id="els-ev-next" type="button" class="els-v2-btn" style="padding:6px 10px;font-size:13px;flex:1">Lưu &amp; gọi tiếp</button>
         <button id="els-ev-save" type="button" class="els-v2-btn primary" style="padding:5px 10px;font-size:12.5px">💾 Lưu</button>
       </div>
@@ -2200,31 +2200,42 @@ function togglePickerPop(forceDoc){
     if(!pickedStudent||!evalTeacher()||window.ELS_CLASSROOM?.mode!=='real')return;
     const rows=currentEvalRows().filter(x=>x.className===curClass&&x.student===pickedStudent);
     const make=(tag,t)=>{const el=targetDoc.createElement(tag);el.textContent=t;return el;};
-    host.append(make('strong',rows.length?'Gần đây · '+rows.length+' lượt đã lưu':'Chưa có ghi nhận trước đó'));
+    if(!rows.length)host.append(make('strong','Chưa có ghi nhận trước đó'));
     if(rows.length){
+      const history=make('details','');
+      history.id='els-ev-history';
+      history.append(make('summary','Gần đây · '+rows.length+' lượt đã lưu'));
+      // Never automatically expose past remarks on a potentially mirrored screen.
+      history.open=targetDoc===D&&window.screen?.isExtended===true&&
+        !!D.getElementById('classroom')?.hasAttribute('data-ep');
+      host.append(history);
       const last=rows[0];
       const text=r=>[r.viDate,r.reply,r.participation,r.thuoc&&'Thuộc bài · '+r.thuoc,r.doc&&'Đọc · '+r.doc,r.viet&&'Viết · '+r.viet,r.note].filter(Boolean).join(' · ');
-      host.append(make('div',text(last)));
+      history.append(make('div',text(last)));
       if(rows.length>1){
         const more=make('details','');more.append(make('summary','Xem thêm '+Math.min(rows.length-1,2)+' lượt'));
         for(const r of rows.slice(1,3))more.append(make('p',r.lesson+' · '+text(r)));
-        host.append(more);
+        history.append(more);
       }
-      if(evalSupport(last))host.append(make('div','Gợi ý · Cho thêm thời gian hoặc gợi ý ngắn trước khi hỏi lại.'));
+      if(evalSupport(last))history.append(make('div','Gợi ý · Cho thêm thời gian hoặc gợi ý ngắn trước khi hỏi lại.'));
     }
     host.hidden=false;
   }
   function showDetail(open){
     if(open)quickProfile();
+    else{
+      const profile=evalBox.querySelector('#els-ev-profile');
+      profile.replaceChildren();profile.hidden=true;
+    }
     evDetail.style.display=open?'block':'none';
     evPrivate.setAttribute('aria-expanded',String(open));
-    evPrivate.textContent=open?'Ẩn nhận xét':'🔒 Ghi riêng';
+    evPrivate.textContent=open?'Ẩn nhận xét':'Hiện nhận xét';
     refreshQuick();
-    if(!open&&pickedStudent)evQuick.focus({preventScroll:true});
+    if(pickedStudent)evQuick.focus({preventScroll:true});
   }
   evPrivate.onclick=()=>{
     const open=evDetail.style.display==='none';
-    if(!open||evalPrivacy())showDetail(open);
+    if(!open||(pickedStudent&&evalTeacher()))showDetail(open);
   };
   evNote.addEventListener('input',refreshQuick);
   evQuick.onkeydown=e=>{
@@ -2278,8 +2289,13 @@ function togglePickerPop(forceDoc){
     evWho.textContent='Ghi nhận: '+name;
     evalBox.style.display='block';
     refreshScopeUI();
-    showDetail(false);
+    showDetail(true);
     refreshEvalChips();
+    // Scroll inside the picker only. Leave the lesson and the TV position alone.
+    if(pickerPop.clientHeight&&evalBox.getBoundingClientRect().bottom>pickerPop.getBoundingClientRect().bottom){
+      const top=evalBox.getBoundingClientRect().top-pickerPop.getBoundingClientRect().top;
+      pickerPop.scrollTop+=Math.max(0,top-6);
+    }
   }
 
   evalBox.querySelectorAll('.els-ev-chip').forEach(btn=>btn.onclick=()=>{
@@ -2315,7 +2331,7 @@ function togglePickerPop(forceDoc){
     window.ELS_CLASSROOM?.refreshReview?.();
     window.ELS_TOAST(`💾 Đã lưu ghi nhận cho ${pickedStudent} (Lớp ${curClass})!`,'ok',2800);
     pickedStudent='';evalBox.style.display='none';
-    showDetail(false);evNote.value='';
+    showDetail(false);evNote.value='';pickerPop.scrollTop=0;
   };
 
   pickerPop.querySelector('#els-pk-open-log').onclick=()=>{
@@ -2497,7 +2513,7 @@ function togglePickerPop(forceDoc){
     let ticks=0;
     const spinClass=curClass,spinPanel=pickerPop,spinBtn=pickerPop.querySelector('#els-pk-spin');spinBtn.disabled=true;
     pickerSpinTimer=setInterval(()=>{
-      if(pickerPop!==spinPanel||curClass!==spinClass){cancelPickerSpin();return;}
+      if(pickerPop!==spinPanel||curClass!==spinClass||!evalTeacher()){cancelPickerSpin();return;}
       stage.textContent=names[Math.floor(Math.random()*names.length)];
       classroomDisplayName?.(stage.textContent,false);
       ticks++;
@@ -7119,6 +7135,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   function release(){
     if(!s)return;
     clearPoint();
+    const previous=by('els-ev-history');if(previous)previous.open=false;
     room.removeAttribute('data-ep');box.hidden=true;drag=null;help('');closePanel();
     const prev=s;s=null;
     phone?.stop('Đã kết thúc chiếu.');
@@ -7540,7 +7557,11 @@ window.ELS_LEARNING_DATA=Object.freeze({
         if(s?.pick){e.stopImmediatePropagation();e.preventDefault();clearPick();controls();help('');showBox();}
       };
       window.addEventListener('keydown',escape,{...options,capture:true});
-      const topology=()=>{if(s===current&&window.screen.isExtended===false)shield('Kiểm tra chế độ Mở rộng trước khi tiếp tục.');};
+      const topology=()=>{
+        if(s!==current)return;
+        const previous=by('els-ev-history');if(previous)previous.open=false;
+        if(window.screen.isExtended===false)shield('Kiểm tra chế độ Mở rộng trước khi tiếp tục.');
+      };
       window.screen.addEventListener?.('change',topology,options);
       shield('Windows + P → Mở rộng. Chuyển cửa sổ lớp sang tivi, bấm Toàn màn hình ở đó rồi bấm Chiếu bài trên laptop.');
       bindSource();
