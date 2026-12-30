@@ -6834,15 +6834,18 @@ window.ELS_LEARNING_DATA=Object.freeze({
     #ep-tools button:disabled{opacity:.53;cursor:default}
     #ep-tools button:not(:disabled):hover{border-color:#19746a;box-shadow:0 1px 3px #0f645933}
     #ep-tools button[aria-pressed=true],#ep-tools #ep-live{color:white;background:#136d66;border-color:#136d66}
+    #ep-tools #ep-laser[aria-pressed=true]{background:#b52032;border-color:#991828;color:#fff}
     #ep-tools #ep-cover{color:#723e07;background:#fff5e0;border-color:#ebcaa1}
     #ep-tools #ep-stop{color:#893933;margin-left:auto}
     #ep-state{display:inline-flex;align-items:center;gap:7px;padding:4px 8px;min-width:98px}
     #ep-state:before{content:"";width:9px;height:9px;border-radius:50%;background:#ba771d}
     #ep-tools[data-mode=live] #ep-state:before{background:#08825f;box-shadow:0 0 0 3px #c7e8da}
     #ep-help{flex:1 1 100%;font:500 13px/1.4 system-ui;margin:0 6px;color:#25524d}
+    #ep-pointer{position:fixed;z-index:2147483640;pointer-events:none!important;box-sizing:border-box;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:#eb2027;width:15px;height:15px;box-shadow:0 0 0 4px #df20204d,0 1px 5px #610808ab}
+    #ep-pointer[hidden]{display:none!important}
     #ep-pick{position:fixed;z-index:2147483641;touch-action:none;cursor:crosshair;background:#17494612;overflow:hidden}
     #ep-pick div{position:absolute;box-shadow:0 0 0 5000px #112c4299;border:3px solid #fff;outline:2px solid #147a71;box-sizing:border-box}
-    @media print{#ep-tools,#els-present,#ep-pick{display:none!important}}
+    @media print{#ep-tools,#els-present,#ep-pointer,#ep-pick{display:none!important}}
   `;
   D.head.append(style);
   const start=D.createElement('button');
@@ -6854,13 +6857,17 @@ window.ELS_LEARNING_DATA=Object.freeze({
     <button type="button" id="ep-live">Chiếu bài</button>
     <button type="button" id="ep-freeze" title="Giữ hình hiện tại cho lớp để xem riêng trên laptop">Giữ hình · Xem riêng</button>
     <button type="button" id="ep-cover">Che màn hình</button>
-    <button type="button" id="ep-laser" aria-pressed="false">◉ Laser</button>
+    <button type="button" id="ep-laser" title="Bật rồi rê chuột trên nội dung bài học" aria-pressed="false">◉ Laser</button>
     <button type="button" id="ep-fit" aria-pressed="true" title="Tự căn phần bài theo tivi. Bấm để chuyển sang xem cả trang.">Vừa TV</button>
     <button type="button" id="ep-zoom" aria-pressed="false">＋ Phóng to</button>
     <button type="button" id="ep-move">Chuyển sang TV</button>
     <button type="button" id="ep-stop">Kết thúc chiếu</button>
     <span id="ep-help"></span>`;
   frame.before(bar);
+  // Keep the laptop marker outside the lesson so it never triggers a repaint.
+  const pointer=D.createElement('div');
+  pointer.id='ep-pointer';pointer.hidden=true;pointer.setAttribute('aria-hidden','true');
+  D.body.append(pointer);
   const audiencePage=`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>English Learning Studio 7 · Màn hình lớp</title>
   <style>
    *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:#fffefa;color:#fff;font:600 20px/1.4 system-ui;overflow:hidden;user-select:none}
@@ -6870,7 +6877,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
    #veil small{color:#afe7d4;letter-spacing:.24em;font-size:clamp(13px,1.4vw,26px)}
    #veil strong{font-size:clamp(38px,5.4vw,100px);line-height:1.14;letter-spacing:-.04em;margin:24px 0}
    #veil span{color:#d4eae9;font-weight:450;font-size:clamp(18px,2vw,34px)}
-   #dot{position:fixed;width:19px;height:19px;border:3px solid white;border-radius:50%;background:#e43b32;box-shadow:0 0 0 6px #ed433563,0 1px 8px #8b0b06;transform:translate(-50%,-50%);pointer-events:none}
+   #dot{position:fixed;z-index:20;width:clamp(19px,1.3vw,36px);height:clamp(19px,1.3vw,36px);border:3px solid white;border-radius:50%;background:#e43b32;box-shadow:0 0 0 6px #ed433563,0 1px 8px #8b0b06;transform:translate(-50%,-50%);pointer-events:none}
    #name,#clock{position:fixed;background:#0d655ff5;border:2px solid #c7f3e7;box-shadow:0 12px 48px #0a322c44;color:#fff;border-radius:1em}
    #name{left:50%;bottom:9%;transform:translateX(-50%);padding:.45em 1em;text-align:center;max-width:94vw;width:max-content;font-size:clamp(26px,4vw,82px);overflow-wrap:anywhere}
    #clock{right:2%;top:3%;font-size:clamp(25px,3vw,64px);font-variant-numeric:tabular-nums;padding:.15em .65em}
@@ -6916,6 +6923,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function release(){
     if(!s)return;
+    clearPoint();
     const prev=s;s=null;
     phone?.stop('Đã kết thúc chiếu.');
     prev.pick?.remove();prev.watch?.disconnect();prev.events.abort();prev.listeners?.abort();
@@ -6925,7 +6933,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function shield(message=''){
     if(!valid()){release();return;}
-    s.mode='cover';clearPick();s.crop=null;s.laser=false;
+    clearPoint();s.mode='cover';clearPick();s.crop=null;s.laser=false;
     display('veil').hidden=false;display('surface').hidden=true;
     display('dot').hidden=true;display('clock').hidden=true;display('name').hidden=true;
     display('name').textContent='';
@@ -6934,7 +6942,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function hold(){
     if(!valid()||s.mode!=='live')return;
-    s.mode='hold';clearPick();s.laser=false;
+    clearPoint();s.mode='hold';clearPick();s.laser=false;
     display('dot').hidden=true;display('name').hidden=true;display('clock').hidden=true;
     controls();help('Lớp vẫn thấy hình cũ. Đóng phần muốn giữ riêng trước khi bấm Bỏ giữ hình. Âm thanh vẫn phát từ laptop.');
   }
@@ -7002,7 +7010,6 @@ window.ELS_LEARNING_DATA=Object.freeze({
     s.geom={k,dx,dy,auto,focus:!!focus};
     mirror.style.transform='translate('+dx+'px,'+dy+'px) scale('+k+')';
     display('surface').style.clipPath=clip;
-    display('dot').hidden=true;
     syncScroll();
   }
   function syncScroll(){
@@ -7033,7 +7040,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       }
     }
     target.scrollTo(p.x,y);
-    if(s.laser)display('dot').hidden=true;
+    if(s.laser)drawPoint();
   }
   function paint(){
     if(!valid()||s.mode!=='live')return;
@@ -7114,31 +7121,93 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const box=display('name');box.textContent=(final?'🎉 ':'')+name;box.hidden=false;
     clearTimeout(s.nameTimer);s.nameTimer=setTimeout(()=>{box.hidden=true;box.textContent='';},final?4800:550);
   }
+  function hidePoint(){
+    pointer.hidden=true;
+    if(valid())display('dot').hidden=true;
+  }
+  function clearPoint(){
+    if(s)s.point=null;
+    hidePoint();
+  }
   function point(e){
-    if(!valid()||s.mode!=='live'||!s.laser||!s.geom||s.pick)return;
-    const {dx,dy,k}=s.geom,dot=display('dot');
-    let x=e.clientX,y=e.clientY;
-    if(s.geom.auto){
-      const twin=s.twins.get(e.target);
-      if(twin){
-        if(s.geom.focus&&!twin.closest('.classroom-content')){dot.hidden=true;return;}
-        const origin=e.target.getBoundingClientRect(),dest=twin.getBoundingClientRect();
-        x+=dest.left-origin.left;y+=dest.top-origin.top;
-      }else if(s.geom.focus){dot.hidden=true;return;}
+    if(!valid()||s.mode!=='live'||!s.laser||s.pick)return;
+    s.point={x:e.clientX,y:e.clientY,tv:e.currentTarget===s.out,target:e.target};
+    drawPoint();
+  }
+  function drawPoint(){
+    if(!valid()||!s.point||s.mode!=='live'||!s.laser||!s.geom||s.pick||s.src!==s.copySource){
+      hidePoint();return;
     }
-    dot.hidden=false;dot.style.left=(dx+x*k)+'px';dot.style.top=(dy+y*k)+'px';
+    const p=s.point,{dx,dy,k,focus,auto}=s.geom,dot=display('dot');
+    let x=p.x,y=p.y;
+    if(!p.tv){
+      // Re-hit-test after scrolling or replacing nodes, even with a stationary mouse.
+      const src=s.src;
+      let node=src.elementFromPoint?src.elementFromPoint(x,y):p.target;
+      if(node?.matches?.('.els-draw-canvas')){
+        node=src.elementsFromPoint(x,y).find(n=>!n.matches('.els-draw-canvas'));
+      }
+      if(!node||node.closest?.(omitted)){
+        hidePoint();return;
+      }
+      // Use the nearest rendered pair when the pointer is over a nested span
+      // or the current frame is waiting for a newly opened answer to be copied.
+      let pair=s.twins?.get(node);
+      while(!pair&&node.parentElement){
+        if(node.matches?.('.teacher-only,.u4-teacher-only'))break;
+        node=node.parentElement;pair=s.twins?.get(node);
+      }
+      if(focus&&!pair?.closest('.classroom-content')){
+        hidePoint();return;
+      }
+      const crop=s.visibleCrop;
+      if(crop&&(x<crop.x||y<crop.y||x>crop.x+crop.w||y>crop.y+crop.h)){
+        hidePoint();return;
+      }
+      if(auto&&pair){
+        const origin=node.getBoundingClientRect(),dest=pair.getBoundingClientRect();
+        if(pair.getClientRects().length===0){hidePoint();return;}
+        x+=dest.left-origin.left;y+=dest.top-origin.top;
+        // A tall laptop can see a line below the TV viewport. Follow the
+        // pointer on the audience copy only, leaving the teacher's scroll alone.
+        const tv=s.copy.defaultView,vh=s.win.innerHeight/k;
+        if((y<0||y>=vh)&&tv&&Number.isFinite(tv.scrollY)){
+          const before=tv.scrollY,edge=Math.min(36,vh/5);
+          tv.scrollTo(tv.scrollX,before+y-(y<0?edge:vh-edge));
+          y+=pair.getBoundingClientRect().top-dest.top;
+        }
+      }
+      x=dx+x*k;y=dy+y*k;
+    }
+    if(!Number.isFinite(x+y)||x<0||y<0||x>s.win.innerWidth||y>s.win.innerHeight){
+      hidePoint();return;
+    }
+    if(!p.tv){
+      const rect=frame.getBoundingClientRect();
+      const sx=rect.width/frame.offsetWidth||1,sy=rect.height/frame.offsetHeight||1;
+      pointer.style.left=(rect.left+(frame.clientLeft+p.x)*sx)+'px';
+      pointer.style.top=(rect.top+(frame.clientTop+p.y)*sy)+'px';
+    }
+    pointer.hidden=p.tv;
+    dot.style.left=x+'px';dot.style.top=y+'px';dot.hidden=false;
+  }
+  function leavePoint(e){
+    if(s?.point&&s.point.tv===(e.currentTarget===s.out)&&!e.relatedTarget)clearPoint();
   }
   function bindSource(){
     if(!s)return;
     const doc=getLessonDoc();if(doc===s.src)return;
     s.watch?.disconnect();s.listeners?.abort();
-    s.src=doc;s.crop=null;
+    clearPoint();s.src=doc;s.crop=null;
     if(!doc?.body)return;
     const events=s.listeners=new AbortController();
     const on=(target,type,fn)=>target.addEventListener(type,fn,{capture:true,signal:events.signal});
     on(doc,'pointermove',point);
+    on(doc,'pointerdown',point);
+    on(doc,'pointercancel',clearPoint);
+    on(doc,'pointerup',e=>{if(e.pointerType==='touch')clearPoint();});
     on(doc,'keydown',e=>{if(e.key==='Escape'&&s?.pick){e.stopImmediatePropagation();e.preventDefault();clearPick();controls();help('');}});
-    on(doc,'pointerout',e=>{if(!e.relatedTarget&&valid())display('dot').hidden=true;});
+    on(doc,'pointerout',leavePoint);
     on(doc,'scroll',e=>{if(e.target===doc)syncScroll();else schedule();});
     on(doc.defaultView,'resize',schedule);
     on(doc,'input',schedule);on(doc,'change',schedule);on(doc,'load',e=>{if(e.target.tagName==='IMG')schedule();});
@@ -7193,7 +7262,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       if(area.w>=42&&area.h>=28){s.crop=area;s.visibleCrop=area;fit();}
       controls();if(!s.crop)help('');
     };
-    controls();display('dot').hidden=true;
+    controls();clearPoint();
     const r=frame.getBoundingClientRect();over.style.top=(r.top+frame.clientTop)+'px';
   }
   async function move(){
@@ -7235,6 +7304,9 @@ window.ELS_LEARNING_DATA=Object.freeze({
         try{await out.documentElement.requestFullscreen();}catch{full.textContent='Nhấn F11 để toàn màn hình';}
       };
       out.addEventListener('fullscreenchange',resizeDisplay,options);
+      out.addEventListener('pointermove',point,options);
+      out.addEventListener('pointerout',leavePoint,options);
+      out.addEventListener('pointercancel',clearPoint,options);
       win.addEventListener('resize',resizeDisplay,options);
       win.addEventListener('pagehide',()=>{if(s===current)release();},options);
       window.addEventListener('pagehide',release,options);
@@ -7267,7 +7339,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   by('ep-live').onclick=live;
   by('ep-freeze').onclick=()=>s?.mode==='hold'?live():hold();
   by('ep-cover').onclick=()=>shield('Màn hình lớp đang che. Bấm Chiếu bài khi sẵn sàng.');
-  by('ep-laser').onclick=()=>{if(!valid()||s.mode!=='live')return;s.laser=!s.laser;display('dot').hidden=true;controls();};
+  by('ep-laser').onclick=()=>{if(!valid()||s.mode!=='live')return;s.laser=!s.laser;clearPoint();controls();};
   by('ep-fit').onclick=()=>{
     if(!valid()||s.mode!=='live'||s.pick||s.crop)return;
     s.autoFit=!s.autoFit;controls();fit();
