@@ -6840,11 +6840,61 @@ window.ELS_LEARNING_DATA=Object.freeze({
     #ep-state{display:inline-flex;align-items:center;gap:7px;padding:4px 8px;min-width:98px}
     #ep-state:before{content:"";width:9px;height:9px;border-radius:50%;background:#ba771d}
     #ep-tools[data-mode=live] #ep-state:before{background:#08825f;box-shadow:0 0 0 3px #c7e8da}
-    #ep-help{flex:1 1 100%;font:500 13px/1.4 system-ui;margin:0 6px;color:#25524d}
     #ep-pointer{position:fixed;z-index:2147483640;pointer-events:none!important;box-sizing:border-box;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;background:#eb2027;width:15px;height:15px;box-shadow:0 0 0 4px #df20204d,0 1px 5px #610808ab}
     #ep-pointer[hidden]{display:none!important}
     #ep-pick{position:fixed;z-index:2147483641;touch-action:none;cursor:crosshair;background:#17494612;overflow:hidden}
     #ep-pick div{position:absolute;box-shadow:0 0 0 5000px #112c4299;border:3px solid #fff;outline:2px solid #147a71;box-sizing:border-box}
+    /* Only change the teacher chrome during a presenter session. */
+    body[data-audience=teacher].learning #classroom[data-ep]>.bar{display:block!important;padding:3px 8px!important;overflow:hidden!important;max-height:none!important;min-height:0!important}
+    body[data-audience=teacher].learning #classroom[data-ep=mini]>.bar,
+    #classroom[data-ep]>.bar>:not(.simple-nav),
+    #classroom[data-ep] .simple-nav>:not(#tc-lesson-class,#ep-unit,#tc-review,#els-btn-timer,#els-btn-picker,#els-btn-board,#els-btn-more-tools),
+    #classroom:not([data-ep]) #ep-unit{display:none!important}
+    body[data-audience=teacher].learning #classroom[data-ep] .simple-nav{display:flex!important;flex-wrap:nowrap!important;justify-content:flex-start!important;gap:5px!important;overflow-x:auto;scrollbar-width:thin}
+    body[data-audience=teacher].learning #classroom[data-ep] .simple-nav button,
+    body.learning #classroom #ep-tools button{font:650 13px/1.2 system-ui!important;padding:5px 9px!important;min-height:30px!important;height:auto!important;white-space:nowrap;flex:0 0 auto!important;width:auto!important;margin:0!important;border-radius:8px!important}
+    #classroom[data-ep] #tc-lesson-class{order:-3}
+    #ep-unit{order:-2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:650 13px system-ui;color:#215c5a;flex:1 1 140px;min-width:0;padding-inline:4px}
+    #classroom[data-ep] #els-btn-picker{order:-1}
+    #classroom #ep-tools{display:flex;flex-wrap:nowrap;gap:5px;padding:4px 8px;max-height:none;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;white-space:nowrap;box-sizing:border-box;min-width:0;align-items:center}
+    #ep-tools #ep-state{min-width:0;flex:none;padding:0 4px;font-size:12px}
+    #ep-tools #ep-stop,#ep-tools #ep-move,#ep-tools #ep-quick,#ep-tools #ep-class{display:none}
+    #classroom[data-ep=mini] #ep-quick,#classroom[data-ep=mini] #ep-class{display:inline-flex}
+    #ep-class{color:#144d4b;max-width:82px;overflow:hidden;white-space:nowrap;font-size:13px}
+    #ep-size{display:inline-flex;gap:2px;align-items:center;flex:none;background:#fff;border:1px solid #9fcac1;border-radius:9px;color:#165551}
+    body.learning #classroom #ep-size button{border:none!important;min-height:28px!important;padding:4px 7px!important;font-variant-numeric:tabular-nums}
+    #ep-size #ep-percent{color:#155f57}
+    #ep-size #ep-percent:not(:disabled):hover{background:#dbf4e9}
+    #ep-tools #ep-phone{order:1}#ep-tools #ep-more{order:2}#ep-tools #ep-fold{order:3}
+    #ep-tools #ep-gap{flex:1 1 16px;min-width:0}
+    #ep-panel{position:fixed;z-index:2147483642;display:grid;grid-template-columns:1fr;gap:3px;overflow:auto;overscroll-behavior:contain;max-width:min(310px,96vw);padding:7px;border:1px solid #b7d8cf;background:#fffefa;box-shadow:0 8px 26px #143e3830;border-radius:13px}
+    #ep-panel button{border:none;background:transparent;color:#164f49;cursor:pointer;text-align:left;font:600 14px/1.3 system-ui;padding:8px 12px;border-radius:8px;min-height:32px}
+    #ep-panel button:hover,#ep-panel button:focus-visible{background:#e3f4ee}
+    #ep-panel button:disabled{opacity:.55;cursor:default}
+    #ep-panel button:last-child{color:#973c39;border-top:1px solid #ead7cd}
+    #ep-panel[hidden],#ep-box[hidden]{display:none!important}
+    #ep-box{position:fixed;z-index:9000;pointer-events:none;box-sizing:border-box;box-shadow:inset 0 0 0 2px #08866e,inset 0 0 0 3px #ffffffad;border-radius:5px}
+    #ep-handle{position:absolute;pointer-events:auto;touch-action:none;cursor:move;top:0;left:0;border:1px solid white;box-shadow:0 1px 3px #163e3d44;border-radius:5px;background:#116f61;color:white;width:23px;height:23px;padding:0;font:700 16px/1 system-ui;display:grid;place-items:center}
+    @media(max-width:1040px){
+      body[data-audience=teacher].learning #classroom[data-ep] .simple-nav button,
+      body.learning #classroom #ep-tools button{font-size:12px!important;padding:4px 6px!important;min-height:28px!important}
+      #classroom #ep-tools{gap:4px;padding:3px 5px}
+      #ep-tools #ep-state{font-size:0;gap:0}
+    }
+    @media(max-width:850px){
+      #ep-tools #ep-gap,#ep-tools #ep-zoom,#ep-tools #ep-fit{display:none}
+      #classroom[data-ep] #els-btn-board{display:none!important}
+    }
+    @media(max-width:680px){
+      #classroom[data-ep] #els-btn-timer,#classroom[data-ep] #tc-review,#classroom[data-ep] #els-btn-more-tools,#classroom[data-ep] #ep-tools #ep-quick,#ep-tools #ep-phone,#ep-tools #ep-state{display:none!important}
+      #classroom #ep-tools{gap:3px;padding:3px}
+      #classroom[data-ep=mini] #ep-class{display:none}
+    }
+    @media(max-width:440px){#ep-tools #ep-freeze{display:none}}
+    html:fullscreen body.learning #classroom[data-ep] #lesson-frame:not(:fullscreen){position:static!important;inset:auto!important}
+    @media print{#ep-box,#ep-panel{display:none!important}}
+    #classroom #ep-note{flex:none;max-height:3.1em;overflow:auto;background:#eaf6f2;padding:1px 10px 4px;font:500 12px/1.35 system-ui;color:#22554f}
+    #classroom #ep-note[hidden]{display:none!important}
     @media print{#ep-tools,#els-present,#ep-pointer,#ep-pick{display:none!important}}
   `;
   D.head.append(style);
@@ -6854,16 +6904,27 @@ window.ELS_LEARNING_DATA=Object.freeze({
   (by('back-hk1')||nav.firstElementChild).after(start);
   const bar=D.createElement('div');bar.id='ep-tools';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Điều khiển màn hình học sinh');
   bar.innerHTML=`<span id="ep-state" role="status"></span>
+    <span id="ep-class"></span>
+    <button type="button" id="ep-quick">Gọi tên</button>
     <button type="button" id="ep-live">Chiếu bài</button>
-    <button type="button" id="ep-freeze" title="Giữ hình hiện tại cho lớp để xem riêng trên laptop">Giữ hình · Xem riêng</button>
-    <button type="button" id="ep-cover">Che màn hình</button>
+    <button type="button" id="ep-freeze">Giữ hình</button>
+    <button type="button" id="ep-cover" title="Che màn hình lớp">Che</button>
     <button type="button" id="ep-laser" title="Bật rồi rê chuột trên nội dung bài học" aria-pressed="false">◉ Laser</button>
-    <button type="button" id="ep-fit" aria-pressed="true" title="Tự căn phần bài theo tivi. Bấm để chuyển sang xem cả trang.">Vừa TV</button>
-    <button type="button" id="ep-zoom" aria-pressed="false">＋ Phóng to</button>
+    <button type="button" id="ep-fit" aria-pressed="true">Vừa TV</button>
+    <div id="ep-size" role="group" aria-label="Kích thước riêng trên tivi">
+      <button type="button" id="ep-minus" aria-label="Thu nhỏ trên tivi" title="Thu nhỏ trên tivi">−</button>
+      <button type="button" id="ep-percent" title="Đưa tivi về 100%">TV 100%</button>
+      <button type="button" id="ep-plus" aria-label="Phóng to trên tivi" title="Phóng to riêng trên tivi">+</button>
+    </div>
+    <button type="button" id="ep-zoom" aria-pressed="false" title="Kéo chuột chọn một vùng trên bài">Khoanh vùng</button>
+    <span id="ep-gap"></span>
+    <button type="button" id="ep-more" aria-expanded="false" aria-controls="ep-panel" aria-label="Thêm thao tác" title="Thêm thao tác">•••</button>
+    <button type="button" id="ep-fold" aria-expanded="true" title="Thu gọn thanh công cụ">▲ Thu gọn</button>
     <button type="button" id="ep-move">Chuyển sang TV</button>
     <button type="button" id="ep-stop">Kết thúc chiếu</button>
-    <span id="ep-help"></span>`;
+`;
   frame.before(bar);
+  const note=D.createElement('div');note.id='ep-note';note.hidden=true;note.setAttribute('role','status');frame.before(note);
   // Keep the laptop marker outside the lesson so it never triggers a repaint.
   const pointer=D.createElement('div');
   pointer.id='ep-pointer';pointer.hidden=true;pointer.setAttribute('aria-hidden','true');
@@ -6894,15 +6955,149 @@ window.ELS_LEARNING_DATA=Object.freeze({
     try{return !!s&&!s.win.closed&&s.win.document===s.out&&!!s.out.body;}catch{return false;}
   }
   const display=id=>s.out.getElementById(id);
-  function help(msg){by('ep-help').textContent=msg;by('ep-help').hidden=!msg;}
+  function help(msg){note.textContent=msg;note.hidden=!msg;}
+  const levels=[100,110,125,150,175,200];
+  const unitTag=D.createElement('span');unitTag.id='ep-unit';start.after(unitTag);
+  const panel=D.createElement('div');panel.id='ep-panel';panel.hidden=true;
+  const box=D.createElement('div');box.id='ep-box';box.hidden=true;
+  const handle=D.createElement('button');handle.id='ep-handle';handle.type='button';handle.textContent='✥';
+  handle.title='Kéo để di chuyển vùng lớp đang xem hoặc dùng phím mũi tên';
+  handle.setAttribute('aria-label',handle.title);box.append(handle);D.body.append(box,panel);
+  const put=(el,value)=>{if(el.textContent!==value)el.textContent=value};
+  function refreshTag(){
+    if(!s)return;
+    const c=window.ELS_BRIDGE?.getCurrent?.();
+    const cls=by('tc-lesson-class')?.textContent||'';
+    put(by('ep-class'),cls);
+    const title=c?(window.ELS_BRIDGE.shortLabel?.(c.unit)||'Unit '+c.unit)+' · '+(window.ELS_BRIDGE.getConfig?.()?.find(u=>u.n===c.unit)?.lessons?.[c.lesson-1]||'Tiết '+c.lesson):'';
+    put(unitTag,title);if(unitTag.title!==title)unitTag.title=title;
+    const quick=by('ep-quick'),picker=by('els-btn-picker');
+    const hide=!picker||!!picker.hidden;
+    if(quick.hidden!==hide)quick.hidden=hide;
+    quick.disabled=!!picker?.disabled;
+  }
+  function closePanel(){
+    panel.hidden=true;by('ep-more').setAttribute('aria-expanded','false');
+  }
+  function press(id){
+    const b=by(id);
+    if(b&&!b.disabled&&!b.hidden)b.click();
+  }
+  function more(){
+    if(!s)return;
+    if(!panel.hidden){closePanel();return;}
+    const m=by('ep-more'),r=m.getBoundingClientRect();
+    panel.replaceChildren();
+    const add=(id,label,always=false)=>{
+      const b=by(id);
+      if(!b||b.hidden||(!always&&b.getClientRects().length))return;
+      const action=D.createElement('button');action.type='button';
+      action.textContent=label||b.textContent;action.disabled=b.disabled;
+      action.onclick=()=>{closePanel();press(id);};
+      panel.append(action);
+    };
+    add('ep-freeze');add('ep-fit');add('ep-zoom');add('ep-phone');
+    add('els-btn-picker','Gọi tên');add('els-btn-timer');add('tc-review');add('els-btn-board');
+    add('direct-quiz','Kiểm tra cuối tiết',true);add('els-hub-lesson','Learning Hub',true);
+    add('els-btn-more-tools','Tiện ích');add('ep-move',null,true);
+    add('els-present','Mở cửa sổ lớp',true);add('tc-end',null,true);add('back-hk1',null,true);
+    add('ep-stop',null,true);
+    panel.hidden=false;m.setAttribute('aria-expanded','true');
+    panel.style.top=(r.bottom+4)+'px';
+    panel.style.maxHeight=Math.max(90,window.innerHeight-r.bottom-14)+'px';
+    panel.style.right=Math.max(6,window.innerWidth-r.right)+'px';
+    panel.querySelector('button:not(:disabled)')?.focus?.({preventScroll:true});
+  }
+  function fold(mini){
+    if(!s)return;
+    room.setAttribute('data-ep',mini?'mini':'open');
+    const b=by('ep-fold');
+    b.setAttribute('aria-expanded',String(!mini));
+    b.title=mini?'Mở rộng thanh công cụ':'Thu gọn thanh công cụ';
+    b.textContent=mini?'▼ Mở':'▲ Thu gọn';
+    closePanel();refreshTag();
+    if(s.mode==='live'){clearPoint();showBox();schedule();}
+  }
+  function sizeUi(){
+    if(!s)return;
+    const busy=s.mode!=='live'||!!s.pick;
+    by('ep-minus').disabled=busy||(!s.crop&&s.mag===100);
+    by('ep-plus').disabled=busy||(!s.crop&&s.mag===200);
+    by('ep-percent').disabled=busy;
+    put(by('ep-percent'),s.crop?'Đặt lại':'TV '+s.mag+'%');
+    by('ep-fold').disabled=!!s.pick;
+  }
+  function scaleTV(direction){
+    if(!valid()||s.mode!=='live'||s.pick)return;
+    const n=s.crop?0:levels.indexOf(s.mag);
+    s.mag=direction?levels[Math.max(0,Math.min(levels.length-1,n+direction))]:100;
+    s.crop=s.visibleCrop=null;s.autoFit=true;
+    if(s.mag===100){s.pan=.5;s.shift=0;}
+    clearPoint();help('');controls();fit();
+  }
+  function showBox(){
+    box.hidden=true;
+    if(!s||s.mode!=='live'||s.pick||!s.geom||!s.box||(!s.visibleCrop&&s.mag===100))return;
+    const {k,dx}=s.geom;
+    const act=s.geom.focus&&s.src.querySelector('#screen .classroom-content');
+    const copy=act&&s.twins.get(act);
+    const top=copy?act.getBoundingClientRect().top-copy.getBoundingClientRect().top:
+      s.copy.defaultView.scrollY-s.src.defaultView.scrollY;
+    const v=s.visibleCrop||{x:-dx/k,y:top,w:s.win.innerWidth/k,h:s.win.innerHeight/k};
+    const r=frame.getBoundingClientRect(),sx=r.width/frame.offsetWidth||1,sy=r.height/frame.offsetHeight||1;
+    const x=Math.max(0,v.x),y=Math.max(0,v.y),w=Math.min(s.box.w,v.x+v.w)-x,h=Math.min(s.box.h,v.y+v.h)-y;
+    if(!(w>2&&h>2))return;
+    Object.assign(box.style,{left:r.left+(frame.clientLeft+x)*sx+'px',top:r.top+(frame.clientTop+y)*sy+'px',width:w*sx+'px',height:h*sy+'px'});
+    box.hidden=false;
+  }
+  function panBy(x,y){
+    if(!valid()||s.mode!=='live'||box.hidden)return;
+    clearPoint();
+    if(s.crop){
+      const c=s.crop;
+      c.x=Math.min(s.box.w-c.w,Math.max(0,c.x+x));c.y=Math.min(s.box.h-c.h,Math.max(0,c.y+y));
+    }else{
+      const tv=s.copy.defaultView;
+      s.pan=Math.max(0,Math.min(1,s.pan+x/Math.max(1,s.geom.travel)));
+      const end=Math.max(0,(s.copy.scrollingElement?.scrollHeight||0)-tv.innerHeight);
+      s.shift+=Math.min(end,Math.max(0,tv.scrollY+y))-tv.scrollY;
+    }
+    fit();
+  }
+  let drag=null;
+  handle.onpointerdown=e=>{
+    if(e.button!==0)return;
+    e.preventDefault();handle.setPointerCapture(e.pointerId);
+    drag={x:e.clientX,y:e.clientY};
+  };
+  handle.onpointermove=e=>{
+    if(!drag)return;
+    panBy(e.clientX-drag.x,e.clientY-drag.y);
+    drag={x:e.clientX,y:e.clientY};
+  };
+  handle.onlostpointercapture=handle.onpointerup=handle.onpointercancel=()=>{drag=null};
+  handle.onkeydown=e=>{
+    const step=e.shiftKey?60:18;
+    const d={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+    if(d){e.preventDefault();panBy(...d);}
+  };
+  by('ep-minus').onclick=()=>scaleTV(-1);
+  by('ep-plus').onclick=()=>scaleTV(1);
+  by('ep-percent').onclick=()=>scaleTV(0);
+  by('ep-quick').onclick=()=>press('els-btn-picker');
+  by('ep-fold').onclick=()=>fold(room.getAttribute('data-ep')!=='mini');
+  by('ep-more').onclick=more;
+
   function controls(){
     if(!s)return;
     const live=s.mode==='live',held=s.mode==='hold';
     bar.dataset.mode=s.mode;
+    if(!live){box.hidden=true;drag=null;closePanel();}
+    sizeUi();refreshTag();
     by('ep-state').textContent=live?'Đang chiếu':held?'Đang giữ hình':'Đang che';
     const freeze=by('ep-freeze');
     freeze.hidden=s.mode==='cover';
-    freeze.textContent=held?'Bỏ giữ hình':'Giữ hình · Xem riêng';
+    freeze.textContent=held?'Bỏ giữ hình':'Giữ hình';
     freeze.title=held?'Cho lớp xem bài đang mở trên laptop':'Giữ hình hiện tại cho lớp để xem riêng trên laptop';
     freeze.setAttribute('aria-pressed',String(held));
     by('ep-live').hidden=s.mode!=='cover';
@@ -6910,11 +7105,11 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const fitButton=by('ep-fit');
     fitButton.disabled=!live||!!(s.pick||s.crop);
     fitButton.setAttribute('aria-pressed',String(!!s.autoFit));
-    fitButton.title=s.autoFit?'Đang căn bài theo tivi. Bấm để xem cả trang.':'Đang xem cả trang. Bấm để căn bài theo tivi.';
+    fitButton.title=s.mag>100?'Đưa tivi về 100%':s.autoFit?'Đang căn bài theo tivi. Bấm để xem cả trang.':'Đang xem cả trang. Bấm để căn bài theo tivi.';
     by('ep-laser').disabled=!live;by('ep-zoom').disabled=!live;
     by('ep-laser').setAttribute('aria-pressed',String(s.laser));
     by('ep-zoom').setAttribute('aria-pressed',String(!!(s.crop||s.pick)));
-    by('ep-zoom').textContent=s.pick?'Hủy chọn vùng':s.crop?'↙ Thu nhỏ':'＋ Phóng to';
+    by('ep-zoom').textContent=s.pick?'Hủy chọn vùng':s.crop?'Bỏ khoanh':'Khoanh vùng';
     by('ep-move').hidden=typeof window.getScreenDetails!=='function';
     start.textContent=live?'▣ Đang chiếu':'▣ Diễn giả';
   }
@@ -6924,6 +7119,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   function release(){
     if(!s)return;
     clearPoint();
+    room.removeAttribute('data-ep');box.hidden=true;drag=null;help('');closePanel();
     const prev=s;s=null;
     phone?.stop('Đã kết thúc chiếu.');
     prev.pick?.remove();prev.watch?.disconnect();prev.events.abort();prev.listeners?.abort();
@@ -6987,7 +7183,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const focus=rect&&rect.width>=b.w*.45&&rect.left>=0&&rect.right<=b.w+1&&rect.height>0;
     if(focus)root.setAttribute('data-ep-activity','');
     else root.removeAttribute('data-ep-activity');
-    let k,dx,dy,clip='none';
+    let k,dx,dy,travel=0,clip='none';
     if(auto){
       // Keep the complete question column, with a small margin for its border.
       const r=focus&&activity.getBoundingClientRect();
@@ -6998,6 +7194,11 @@ window.ELS_LEARNING_DATA=Object.freeze({
       if(r&&s.position?.end===0&&r.height>0&&r.height+r.top+s.copy.defaultView.scrollY>H/k){
         k=H/(r.height+r.top+s.copy.defaultView.scrollY+2);dx=(W-(right+left)*k)/2;
       }
+      if(s.mag>100){
+        k*=s.mag/100;
+        travel=Math.max(0,right-left-W/k);
+        dx=travel?-(left+travel*s.pan)*k:(W-(left+right)*k)/2;
+      }
       mirror.style.height=Math.ceil(H/k)+'px';
     }else{
       // Manual region and full-page view retain the laptop coordinates.
@@ -7007,7 +7208,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       const x=Math.max(0,(W-k*v.w)/2),y=Math.max(0,(H-k*v.h)/2);
       dx=x-k*v.x;dy=y-k*v.y;clip='inset('+y+'px '+x+'px)';
     }
-    s.geom={k,dx,dy,auto,focus:!!focus};
+    s.geom={k,dx,dy,auto,travel,focus:!!focus};
     mirror.style.transform='translate('+dx+'px,'+dy+'px) scale('+k+')';
     display('surface').style.clipPath=clip;
     syncScroll();
@@ -7039,8 +7240,14 @@ window.ELS_LEARNING_DATA=Object.freeze({
         y=Math.min(end,Math.max(0,y));
       }
     }
+    if(s.geom.auto&&s.mag>100){
+      const end=Math.max(0,(s.copy.scrollingElement?.scrollHeight??Infinity)-target.innerHeight);
+      const adjusted=Math.max(0,Math.min(end,y+s.shift));
+      s.shift=adjusted-y;y=adjusted;
+    }
     target.scrollTo(p.x,y);
     if(s.laser)drawPoint();
+    showBox();
   }
   function paint(){
     if(!valid()||s.mode!=='live')return;
@@ -7175,9 +7382,19 @@ window.ELS_LEARNING_DATA=Object.freeze({
           const before=tv.scrollY,edge=Math.min(36,vh/5);
           tv.scrollTo(tv.scrollX,before+y-(y<0?edge:vh-edge));
           y+=pair.getBoundingClientRect().top-dest.top;
+          if(s.mag>100)s.shift+=tv.scrollY-before;
+          showBox();
         }
       }
-      x=dx+x*k;y=dy+y*k;
+      if(auto&&s.geom.travel&&(dx+x*k<0||dx+x*k>s.win.innerWidth)){
+        const delta=(dx+x*k-(dx+x*k<0?24:s.win.innerWidth-24))/k;
+        const old=s.pan;
+        s.pan=Math.max(0,Math.min(1,old+delta/s.geom.travel));
+        s.geom.dx-=(s.pan-old)*s.geom.travel*k;
+        display('mirror').style.transform='translate('+s.geom.dx+'px,'+dy+'px) scale('+k+')';
+        showBox();
+      }
+      x=s.geom.dx+x*k;y=dy+y*k;
     }
     if(!Number.isFinite(x+y)||x<0||y<0||x>s.win.innerWidth||y>s.win.innerHeight){
       hidePoint();return;
@@ -7198,12 +7415,12 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(!s)return;
     const doc=getLessonDoc();if(doc===s.src)return;
     s.watch?.disconnect();s.listeners?.abort();
-    clearPoint();s.src=doc;s.crop=null;
+    clearPoint();s.src=doc;s.crop=null;s.shift=0;s.pan=.5;box.hidden=true;
     if(!doc?.body)return;
     const events=s.listeners=new AbortController();
     const on=(target,type,fn)=>target.addEventListener(type,fn,{capture:true,signal:events.signal});
     on(doc,'pointermove',point);
-    on(doc,'pointerdown',point);
+    on(doc,'pointerdown',point);on(doc,'pointerdown',closePanel);
     on(doc,'pointercancel',clearPoint);
     on(doc,'pointerup',e=>{if(e.pointerType==='touch')clearPoint();});
     on(doc,'keydown',e=>{if(e.key==='Escape'&&s?.pick){e.stopImmediatePropagation();e.preventDefault();clearPick();controls();help('');}});
@@ -7241,8 +7458,8 @@ window.ELS_LEARNING_DATA=Object.freeze({
   function zoom(){
     if(!valid()||s.mode!=='live')return;
     if(s.pick||s.crop){clearPick();s.crop=null;s.visibleCrop=null;fit();controls();help('');return;}
-    help('Kéo chuột khoanh vùng cần phóng to trên bài. Bấm Thu nhỏ để trở về toàn bài.');
-    const over=s.pick=D.createElement('div');over.id='ep-pick';
+    box.hidden=true;help('');
+    const over=s.pick=D.createElement('div');over.id='ep-pick';over.title='Kéo khoanh vùng để phóng to. Nhấn Esc để hủy.';
     const rect=frame.getBoundingClientRect();
     Object.assign(over.style,{left:(rect.left+frame.clientLeft)+'px',top:(rect.top+frame.clientTop)+'px',width:frame.clientWidth+'px',height:frame.clientHeight+'px'});
     const mark=D.createElement('div');mark.hidden=true;over.append(mark);D.body.append(over);
@@ -7255,12 +7472,12 @@ window.ELS_LEARNING_DATA=Object.freeze({
       area={x:Math.min(origin.x,p.x),y:Math.min(origin.y,p.y),w:Math.abs(p.x-origin.x),h:Math.abs(p.y-origin.y)};
       mark.hidden=false;Object.assign(mark.style,{left:area.x+'px',top:area.y+'px',width:area.w+'px',height:area.h+'px'});
     };
-    over.onpointercancel=()=>{clearPick();controls();help('');};
+    over.onpointercancel=()=>{clearPick();controls();help('');showBox();};
     over.onpointerup=e=>{
       if(!origin)return;
       over.onpointermove(e);clearPick();
       if(area.w>=42&&area.h>=28){s.crop=area;s.visibleCrop=area;fit();}
-      controls();if(!s.crop)help('');
+      controls();help('');showBox();
     };
     controls();clearPoint();
     const r=frame.getBoundingClientRect();over.style.top=(r.top+frame.clientTop)+'px';
@@ -7294,9 +7511,14 @@ window.ELS_LEARNING_DATA=Object.freeze({
     try{
       const out=win.document;
       out.open();out.write(audiencePage);out.close();
-      const current=s={win,out,autoFit:true,mode:'cover',events:new AbortController(),src:null,laser:false};
+      const current=s={win,out,mag:100,pan:.5,shift:0,autoFit:true,mode:'cover',events:new AbortController(),src:null,laser:false};
       const options={signal:s.events.signal};
       start.setAttribute('aria-pressed','true');bar.hidden=false;
+      fold(window.innerHeight<520);
+      D.addEventListener('pointerdown',ev=>{
+        if(!panel.hidden&&!panel.contains(ev.target)&&!by('ep-more').contains(ev.target))closePanel();
+      },{...options,capture:true});
+      window.addEventListener('blur',closePanel,options);
       const full=display('full');
       // The fullscreen button belongs to the audience window for a genuine user gesture.
       const resizeDisplay=()=>{full.hidden=!!out.fullscreenElement||(win.innerHeight>=win.screen.height-2&&win.innerWidth>=win.screen.width-2);fit();};
@@ -7311,8 +7533,12 @@ window.ELS_LEARNING_DATA=Object.freeze({
       win.addEventListener('pagehide',()=>{if(s===current)release();},options);
       window.addEventListener('pagehide',release,options);
       frame.addEventListener('load',()=>{if(s===current){bindSource();if(s.mode==='live')schedule();}},options);
-      window.addEventListener('resize',()=>{if(s?.pick){clearPick();controls();}schedule();},options);
-      const escape=e=>{if(e.key==='Escape'&&s?.pick){e.stopImmediatePropagation();e.preventDefault();clearPick();controls();help('');}};
+      window.addEventListener('resize',()=>{closePanel();if(s?.pick){clearPick();help('');controls();}schedule();},options);
+      const escape=e=>{
+        if(e.key!=='Escape')return;
+        if(!panel.hidden){e.preventDefault();closePanel();by('ep-more').focus();return;}
+        if(s?.pick){e.stopImmediatePropagation();e.preventDefault();clearPick();controls();help('');showBox();}
+      };
       window.addEventListener('keydown',escape,{...options,capture:true});
       const topology=()=>{if(s===current&&window.screen.isExtended===false)shield('Kiểm tra chế độ Mở rộng trước khi tiếp tục.');};
       window.screen.addEventListener?.('change',topology,options);
@@ -7331,7 +7557,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
           const a=s.src?.defaultView;
           if(a&&(a.innerWidth!==s.box.w||a.innerHeight!==s.box.h))schedule();
         }
-        syncExtras();
+        refreshTag();syncExtras();
       },250);
     }catch{try{win.close();}catch{}release();window.ELS_TOAST('Không mở được cửa sổ lớp. Thử lại với Chrome hoặc Edge trên máy tính.','warn',5000);}
   }
@@ -7342,6 +7568,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   by('ep-laser').onclick=()=>{if(!valid()||s.mode!=='live')return;s.laser=!s.laser;clearPoint();controls();};
   by('ep-fit').onclick=()=>{
     if(!valid()||s.mode!=='live'||s.pick||s.crop)return;
+    if(s.mag>100){scaleTV(0);return;}
     s.autoFit=!s.autoFit;controls();fit();
   };
   by('ep-zoom').onclick=zoom;
@@ -7389,7 +7616,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     return {unit:c.unit,lesson:c.lesson,title:list[idx]?.label,prev:list[idx-1]?.label,next:list[idx+1]?.label,
       stage:v?.stage>=0?v.stage:c.stage,tab:v?.tab??-1,tabs:v?.tabs.length||0,mode:s.mode,
       ready:!!v&&!s.pick&&!D.querySelector('dialog[open]')&&!v.doc.querySelector('dialog[open]'),
-      time:fmtTime(timerSec),running:!!timerId,zoom:!!s.crop,
+      time:fmtTime(timerSec),running:!!timerId,zoom:!!s.crop||s.mag>100,
       sounds:v?.sounds.length||0,playing:v?.sounds.some(a=>!a.paused)||false,
       answers:v?.answers.length||0,opened:v?.answers.filter(isOpen).length||0,
       questions:v?.questions.length||0,pick:picked?.token||'',number:picked?.number||0,
@@ -7484,6 +7711,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       case 'zoom':{
         if(s.mode!=='live')return 'Chỉ phóng to khi đang chiếu.';
         if(s.crop){zoom();break}
+        if(s.mag>100){scaleTV(0);break}
         const {innerWidth:w,innerHeight:h}=v.doc.defaultView;
         const target=[...v.root.querySelectorAll('.classroom-content>section')].find(shown)?.getBoundingClientRect();
         const ratio=s.win.innerWidth/Math.max(1,s.win.innerHeight)||w/h;
