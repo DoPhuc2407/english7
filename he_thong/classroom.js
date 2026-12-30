@@ -1,4 +1,4 @@
-/* English Learning Studio 7 · v15.9.1. A teaching session belongs to one class.
+/* English Learning Studio 7 · v16.3. A teaching session belongs to one class.
    The teacher's previous shared workspace stays read-only. Student keys are untouched. */
 (() => {
 'use strict';
@@ -331,6 +331,127 @@ function editor(name){
    dlg.close();host.render();window.ELS_PROGRESS?.changed();
  };
 }
+// v16.3 · Closing a real teaching visit. Drafts are scoped to the existing visit,
+// not to a class name alone. Nothing is persisted before the normal finish action.
+const visitDrafts=new WeakMap();
+const quickGroups=[
+ ['Khó khăn của học sinh',[
+   ['Chưa nhớ từ vựng','chưa nhớ từ vựng'],
+   ['Nhầm ngữ pháp','còn nhầm cấu trúc ngữ pháp'],
+   ['Phát âm chưa chính xác','phát âm chưa chính xác'],
+   ['Khó vận dụng','còn lúng túng khi vận dụng kiến thức trong ngữ cảnh mới'],
+   ['Ít chủ động','chưa chủ động tham gia hoạt động']
+ ]],
+ ['Biện pháp đã thực hiện',[
+   ['Nhận diện lỗi','hướng dẫn học sinh nhận diện lỗi'],
+   ['Tự sửa lỗi','cho học sinh tự sửa lỗi'],
+   ['Luyện theo cặp, nhóm','tổ chức luyện tập theo cặp hoặc nhóm'],
+   ['Phân hóa nhiệm vụ','giao nhiệm vụ theo khả năng của học sinh']
+ ]],
+ ['Điều chỉnh ở tiết sau',[
+   ['Ôn lại','ôn lại nội dung còn vướng'],
+   ['Đổi ngữ cảnh','kiểm tra lại bằng câu hỏi trong ngữ cảnh mới'],
+   ['Hỗ trợ cá nhân','hỗ trợ riêng những học sinh còn gặp khó khăn'],
+   ['Giao thêm bài','giao bài tự học bổ sung']
+ ]]
+];
+function quickJournal(dlg,v,previous){
+ const priorDraft=visitDrafts.get(v);
+ const state=priorDraft?.previous===previous?priorDraft:{
+   previous,chosen:new Set(),fields:[{text:'',base:''},{text:previous,base:previous}]
+ };
+ visitDrafts.set(v,state);
+ const style=node('style');
+ style.textContent=`
+ .tc-dialog.tj-end{width:min(900px,96vw);max-height:94vh;padding:15px 18px 0;font:14px/1.4 system-ui;box-sizing:border-box;overscroll-behavior:contain}
+ .tj-end .tc-heading{margin-bottom:6px}.tj-end .tc-heading h2{font-size:18px}
+ .tj-end .tc-muted{font-size:13px;margin:5px 0}
+ .tj-end .tj-grid{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:17px;margin:10px 0 6px}
+ .tj-end .tj-group{margin:0 0 11px;min-width:0;padding:0;border:0}
+ .tj-end legend,.tj-end .tj-caption{display:block;padding:0;margin:0 0 6px;font-weight:720;color:#174d49;font-size:14px}
+ .tj-end .tj-pills{display:flex;flex-wrap:wrap;gap:5px}
+ .tj-end button.tj-choice{font:550 14px/1.25 system-ui;padding:6px 8px;min-height:31px;border:1px solid #c4d9d6;border-radius:9px;display:inline-flex;gap:6px;align-items:center;text-align:left;background:#fff}
+ .tj-end .tj-choice:before{content:'';flex:none;width:13px;height:13px;line-height:13px;text-align:center;border:1px solid #9cbfb9;border-radius:4px;font-weight:800}
+ .tj-end .tj-choice[aria-pressed=true]:before{content:'✓';color:white;background:#126d65;border-color:#126d65}
+ .tj-end button.tj-choice[aria-pressed=true]{background:#ddf4ec;color:#11574d;border-color:#52a49a}
+ .tj-end .tj-editor{min-width:0}
+ .tj-end textarea.tj-input{font:14px/1.45 system-ui;color:#173f3c;padding:9px 10px;width:100%;box-sizing:border-box;background:white;resize:vertical;margin:0 0 7px;display:block}
+ .tj-end .tj-preview{padding:8px 10px;background:#fff3d8;border-radius:9px;margin:0 0 10px;color:#684513;font:13px/1.4 system-ui;white-space:pre-wrap}
+ .tj-end .tj-preview button{margin:5px 5px 0 0;font-size:13px;padding:5px 8px}
+ .tj-end .tj-actions{position:sticky;bottom:0;background:#fffefa;z-index:2;border-top:1px solid #cfe1dc;padding:8px 0;display:flex;gap:8px;justify-content:flex-end}
+ .tj-end .tj-actions button{font-size:14px}
+ .tj-end .tj-feedback{color:#285952;margin:6px 0;font-size:13px}
+ .tj-end .tj-feedback[role=alert]{font-weight:650;color:#923b17}
+ .tj-end .tj-preview[hidden]{display:none!important}
+ @media(max-width:730px){
+  .tc-dialog.tj-end{padding:11px 12px 0}.tj-end .tj-grid{grid-template-columns:minmax(0,1fr);gap:2px}
+  .tj-end .tj-actions button{flex:1;padding:7px 6px;white-space:normal}
+  .tj-end textarea.tj-input{font-size:16px}
+ }
+ `;
+ dlg.classList.add('tj-end');
+ const grid=node('div','tj-grid'),options=node('div'),editors=node('div','tj-editor');
+ grid.append(options,editors);
+ const fields=state.fields.map((saved,i)=>{
+   const title=node('label','tj-caption',i?'Ghi chú cho tiết sau':'Nhận xét trong tiết');
+   const input=node('textarea','tj-input');
+   input.id=i?'tj-next':'tj-result';title.htmlFor=input.id;
+   input.rows=i?4:5;input.maxLength=i?1500:3000;input.value=saved.text;
+   input.placeholder=i?'Ví dụ, ôn lại cách dùng in và on trong Review 2.':'Chọn những việc đã diễn ra hoặc viết trực tiếp. Có thể sửa lại câu chữ trước khi lưu.';
+   const preview=node('div','tj-preview');preview.hidden=true;
+   preview.setAttribute('aria-live','polite');
+   editors.append(title,input,preview);
+   const set=t=>{input.value=t;saved.text=input.value;};
+   const update=text=>{
+     if(saved.base===text)return;
+     const untouched=input.value===saved.base;
+     saved.base=text;preview.hidden=true;
+     if(text.length>input.maxLength){
+       preview.textContent='Gợi ý quá dài nên chưa được thêm. Có thể viết trực tiếp vào ô trên.';
+       preview.hidden=false;return;
+     }
+     if(untouched){set(text);return;}
+     if(input.value===text)return;
+     // A new selection must never silently replace text edited by the teacher.
+     preview.replaceChildren(node('div','',text?'Gợi ý mới · '+text:'Đã bỏ hết lựa chọn. Vẫn giữ nội dung đã sửa.'));
+     if(text){
+       preview.append(button('Dùng gợi ý',()=>{
+         const original=input.value;set(text);
+         preview.replaceChildren(node('div','','Đã dùng gợi ý.'),button('Hoàn tác',()=>{set(original);preview.hidden=true;}));
+       }));
+     }
+     preview.append(button('Giữ bản đã sửa',()=>{preview.hidden=true;}));preview.hidden=false;
+   };
+   input.addEventListener('input',()=>{saved.text=input.value;preview.hidden=true;});
+   return {input,update};
+ });
+ function sentence(i,intro){
+   const parts=quickGroups[i][1].filter((_,n)=>state.chosen.has(i+'-'+n)).map(x=>x[1]);
+   if(!parts.length)return '';
+   const tail=parts.pop(),text=intro+(parts.length?parts.join(', ')+' và ':'')+tail;
+   return text.charAt(0).toUpperCase()+text.slice(1)+'.';
+ }
+ function refresh(){
+   fields[0].update([sentence(0,'Một số học sinh '),sentence(1,'Đã ')].filter(Boolean).join(' '));
+   const plan=sentence(2,'');
+   const keep=previous.trim();
+   fields[1].update(plan&&!keep.includes(plan)?[keep,plan].filter(Boolean).join('\n'):previous);
+ }
+ quickGroups.forEach(([heading,items],i)=>{
+   const group=node('fieldset','tj-group'),pills=node('div','tj-pills');
+   group.append(node('legend','',heading),pills);
+   items.forEach(([label,detail],n)=>{
+     const key=i+'-'+n;
+     const choice=button(label,()=>{
+       if(state.chosen.has(key))state.chosen.delete(key);else state.chosen.add(key);
+       choice.setAttribute('aria-pressed',String(state.chosen.has(key)));refresh();
+     },'tj-choice');
+     choice.title=detail;choice.setAttribute('aria-pressed',String(state.chosen.has(key)));pills.append(choice);
+   });
+   options.append(group);
+ });
+ return {grid,style,result:fields[0].input,note:fields[1].input};
+}
 function control(){
  pickerCancel?.();host.capturePosition();
  if(mode!=='real'){host.home();return;}
@@ -341,20 +462,23 @@ function control(){
  if(!v||!window.ELS_HUB?.insertVisit){error('Chưa tải đủ chức năng nhật ký. Hãy tải lại trang.');return;}
  const dlg=dialog(active+' · '+lessonTitle(cur));
  const report=node('div','',summary162(v));
- report.style.cssText='background:#eaf7f3;white-space:pre-line;padding:13px;border-radius:12px;font-size:15px;line-height:1.6;margin:10px 0';
+ report.style.cssText='background:#eaf7f3;white-space:pre-line;padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.4;margin:6px 0';
  const preview=node('div');
  if(v.marks.length){
    const details=node('details');details.append(node('summary','','Xem câu cần ôn'));
    v.marks.forEach(x=>details.append(node('p','',x.text)));preview.append(details);
  }
  let finished=false;
- const feedback=node('p','tc-muted');
- feedback.setAttribute('role','status');feedback.textContent='Khi xác nhận, ứng dụng tự lưu một mục vào Nhật ký. Các số liệu chỉ tính lượt đã lưu trong tiết này.';
- const desc=node('p','tc-muted','Đang ở '+stepNames[cur.stage]+'. Vị trí và bài làm được giữ riêng cho lớp này.');
- const form=node('div','tc-form'),note=node('textarea'),label=node('label','','Ghi chú cho tiết sau');
- note.value=c.note||'';note.rows=3;note.maxLength=1500;note.placeholder='Ví dụ, ôn lại cách dùng how much và how many.';label.append(note);
+ const form=node('div','tc-form'),quick=quickJournal(dlg,v,c.note||''),note=quick.note;
+ const feedback=node('p','tj-feedback'),desc=node('p','tc-muted','Đang ở '+stepNames[cur.stage]+'. Chọn mục phù hợp hoặc bỏ qua. Bấm lại để bỏ chọn.');
+ feedback.setAttribute('role','status');
+ feedback.textContent='Nhật ký sẽ lưu nội dung hai ô trên và tổng kết của tiết. Số liệu chỉ tính các lượt đã lưu.';
  function finish(value){
    if(finished)return;
+   feedback.setAttribute('role','alert');
+   if(note.value.length>note.maxLength||quick.result.value.length>quick.result.maxLength){
+     feedback.textContent='Nội dung vượt giới hạn. Hãy rút gọn trước khi lưu.';return;
+   }
    if(context()?.v.id!==v.id){feedback.textContent='Tiết hoặc sổ đã thay đổi. Hãy mở lại.';return;}
    const all=classes(),target=all.list.find(x=>x.name===active);
    if(!target||target.note!==c.note){feedback.textContent='Ghi chú đã thay đổi. Hãy mở lại để kiểm tra.';return;}
@@ -362,7 +486,7 @@ function control(){
    target.note=note.value.trim();target.noteUpdated=now();target.unit=cur.unit;target.lesson=cur.lesson;
    const before=read(classesKey),original=structuredClone(it),prevLast=s.last;
    const stats162=totals162(v);
-   const result=(value?'Đã dạy xong':'Dạy tiếp lần sau')+' · '+stepNames[cur.stage]+'\n'+summary162(v,stats162);
+   const result=(value?'Đã dạy xong':'Dạy tiếp lần sau')+' · '+stepNames[cur.stage]+'\n'+summary162(v,stats162)+(quick.result.value.trim()?'\n'+quick.result.value.trim():'');
    const entry={id:v.id,className:v.cls,lesson:lessonTitle(cur),date:v.date,auto162:true,book162:v.book,
      result,stats162,finished162:value,next:target.note,review162:v.marks,unit162:cur.unit,lesson162:cur.lesson};
    let undo=null,updated=false;
@@ -371,7 +495,7 @@ function control(){
      if(!write(classesKey,JSON.stringify(all),before))throw Error('Không lưu được thông tin lớp.');
      updated=true;it.memo=target.note;it.taught=value;it.touched=now();delete it.visit162;s.last={...cur,touched:it.touched};
      if(!host.save())throw Error('Không lưu được tiến độ.');
-     finished=true;
+     finished=true;visitDrafts.delete(v);
    }catch(e){
      if(updated){
        // Restore in place so a retry in the same modal updates the real session.
@@ -386,7 +510,8 @@ function control(){
  }
  const buttons=node('div','tc-actions');
  buttons.append(button(it.taught?'Mở lại tiết này':'Dạy tiếp lần sau',()=>finish(false)),button(it.taught?'Giữ trạng thái đã dạy':'Đã dạy xong tiết',()=>finish(true),'primary'));
- form.append(label,feedback,buttons);dlg.append(desc,report,preview,form);
+ buttons.classList.add('tj-actions');
+ form.append(quick.grid,feedback,buttons);dlg.append(quick.style,desc,report,preview,form);
 }
 function toolbar(cur,ready){
  const nav=d.querySelector('#classroom .simple-nav');
