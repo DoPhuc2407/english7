@@ -7188,6 +7188,77 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(node.scrollTop||node.scrollLeft)scrolls.push([node,out]);
     return out;
   }
+  // Project a copybook heading on the audience copy, never on the teacher's form.
+  function headingLines(src){
+    const sample=src.defaultView?.ELS_SAMPLE,bridge=window.ELS_BRIDGE;
+    const cur=bridge?.getCurrent?.();
+    const n=Number(sample?.unit?.()||cur?.unit);
+    const i=Number(src.getElementById('lessonPicker')?.value||sample?.lesson?.()||cur?.lesson);
+    const unit=bridge?.getConfig?.()?.find(u=>u.n===n),label=unit?.lessons?.[i-1];
+    if(!label||!Number.isInteger(i))return null;
+    const title=unit.review?unit.title:'Unit '+unit.n+': '+unit.title;
+    const lesson=/^Buổi 2\b/i.test(label)?label:'Lesson '+i+': '+label;
+    return [getEnglishBoardDate(),title.toUpperCase(),lesson];
+  }
+  function makeHeading(src,to,screen){
+    const lines=headingLines(src),activity=screen.querySelector('.classroom-content');
+    if(!lines||!activity)return null;
+    const node=to.createElement('div');
+    node.className='ep-copybook';
+    for(const line of lines){
+      const row=to.createElement('div');row.textContent=line;node.append(row);
+    }
+    activity.prepend(node);
+    const title=screen.querySelector('.classroom-title');
+    if(title){
+      title.classList.add('ep-heading-host');
+      title.append(node.cloneNode(true));
+    }
+    return lines[0];
+  }
+  const headingCSS=`
+    #screen .ep-copybook{display:none!important;box-sizing:border-box;position:static!important;
+      padding:.34em .25em;margin:0;background:#edf8f4;border:1px solid #c3e5db;border-radius:12px;
+      color:#153f48;text-align:center;overflow-wrap:anywhere;line-height:1.22;
+      font-family:"Segoe UI",Arial,sans-serif;font-weight:650;letter-spacing:normal;text-transform:none}
+    #screen .ep-copybook>div{margin:0;padding:0;font:inherit;color:inherit}
+    #screen .ep-copybook>div:first-child{font-size:.84em;color:#246358}
+    #screen .ep-copybook>div:nth-child(2){font-size:1.19em;color:#0a655e;font-weight:800;line-height:1.32}
+    html[data-ep-activity] body #screen .classroom-content>.ep-copybook{display:block!important}
+    html:not([data-ep-activity]) #screen .ep-heading-host{position:relative!important}
+    html:not([data-ep-activity]) #screen .ep-heading-host>:not(.ep-copybook){visibility:hidden!important}
+    html:not([data-ep-activity]) #screen .ep-heading-host>.ep-copybook{
+      display:flex!important;position:absolute!important;inset:0;flex-direction:column;justify-content:center;
+      padding:0 3px;line-height:1.14}
+  `;
+  function sizeHeading(focus,activity){
+    const head=s.copy.querySelector(focus?'.classroom-content>.ep-copybook':'.ep-heading-host>.ep-copybook');
+    if(!head)return 0;
+    const ratio=Math.min(.036,1.14/Math.max(1,head.children[1].textContent.length));
+    if(!focus){
+      const r=head.parentElement.getBoundingClientRect();
+      head.style.fontSize=Math.max(10,Math.min(r.width*ratio,(r.height-6)/3.7,34))+'px';
+      return 0;
+    }
+    // At 100% the heading follows the activity. Zoom keeps it inside the visible column.
+    const w=activity.clientWidth,span=w*100/s.mag;
+    head.style.width=span+'px';head.style.marginLeft=(w-span)*s.pan+'px';
+    head.style.fontSize=Math.min(42,span*ratio)+'px';
+    return head.getBoundingClientRect().height;
+  }
+  function projectedScroll(y,top,last,end,heading){
+    if(y<=0)return 0;
+    const start=Math.max(0,top||(heading>0?heading:0));
+    if(last>0&&last<=start)return end*Math.min(1,y/last);
+    if(start>0&&y<start)return Math.min(end,heading*y/start);
+    let aligned=Math.max(0,y-start);
+    if(Number.isFinite(end)&&last>0){
+      const range=last-start,rest=Math.max(0,end-heading);
+      const tail=Math.min(range,Math.max(120,3*Math.abs(rest-range)));
+      if(tail>0&&aligned>range-tail)aligned+=(rest-range)*(aligned-range+tail)/tail;
+    }
+    return Math.max(0,Math.min(end,heading+aligned));
+  }
   // v16.3 · Vừa TV. Keep the lesson's line wrapping, but use the audience
   // window's own height. Only the sanitised copy is laid out on resize.
   function fit(){
@@ -7200,6 +7271,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const focus=rect&&rect.width>=b.w*.45&&rect.left>=0&&rect.right<=b.w+1&&rect.height>0;
     if(focus)root.setAttribute('data-ep-activity','');
     else root.removeAttribute('data-ep-activity');
+    const heading=sizeHeading(!!focus,activity);
     let k,dx,dy,travel=0,clip='none';
     if(auto){
       // Keep the complete question column, with a small margin for its border.
@@ -7225,7 +7297,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       const x=Math.max(0,(W-k*v.w)/2),y=Math.max(0,(H-k*v.h)/2);
       dx=x-k*v.x;dy=y-k*v.y;clip='inset('+y+'px '+x+'px)';
     }
-    s.geom={k,dx,dy,auto,travel,focus:!!focus};
+    s.geom={k,dx,dy,auto,travel,focus:!!focus,heading};
     mirror.style.transform='translate('+dx+'px,'+dy+'px) scale('+k+')';
     display('surface').style.clipPath=clip;
     syncScroll();
@@ -7247,15 +7319,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(s.geom.auto){
       const from=s.geom.focus?p.top:0;
       const end=Math.max(0,(s.copy.scrollingElement?.scrollHeight??Infinity)-target.innerHeight);
-      y=Math.max(0,y-from);
-      // Align at the start and end without spreading the offset over long texts.
-      if(Number.isFinite(end)&&p.end>0){
-        const range=Math.max(0,p.end-from);
-        const tail=Math.min(range,Math.max(120,3*Math.abs(end-range)));
-        if(range===0)y=end*p.y/p.end;
-        else if(y>range-tail)y+=(end-range)*(y-range+tail)/tail;
-        y=Math.min(end,Math.max(0,y));
-      }
+      y=projectedScroll(y,from,p.end,end,s.geom.heading);
     }
     if(s.geom.auto&&s.mag>100){
       const end=Math.max(0,(s.copy.scrollingElement?.scrollHeight??Infinity)-target.innerHeight);
@@ -7288,7 +7352,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
         css.textContent=sheet+'\nhtml,body{scroll-behavior:auto!important}*{transition:none!important;caret-color:transparent!important}html{pointer-events:none}::-webkit-scrollbar{background:transparent}'+
           '\nhtml[data-ep-activity] body>header.top,html[data-ep-activity] body #screen .classroom-title{display:none!important}'+
           'html[data-ep-activity] body #screen .classroom-rail{visibility:hidden!important}'+
-          'html[data-ep-activity] body>main.wrap,html[data-ep-activity] body #screen{padding-top:0!important}';
+          'html[data-ep-activity] body>main.wrap,html[data-ep-activity] body #screen{padding-top:0!important}'+headingCSS;
         to.head.replaceChildren(css);s.sheet=sheet;
       }
       if(s.copy!==to){
@@ -7321,6 +7385,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
         nodes.push(banner);
       }
       const copy=safeTree(screen,to,scrolls);if(!copy)throw Error('screen');
+      s.headingDate=makeHeading(src,to,copy);
       main.append(copy);nodes.push(main);to.body.replaceChildren(...nodes);
       display('surface').hidden=false;
       for(const [a,b] of scrolls){b.scrollTop=a.scrollTop;b.scrollLeft=a.scrollLeft;}
@@ -7408,6 +7473,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
         const old=s.pan;
         s.pan=Math.max(0,Math.min(1,old+delta/s.geom.travel));
         s.geom.dx-=(s.pan-old)*s.geom.travel*k;
+        if(focus&&s.geom.heading)sizeHeading(true,s.copy.querySelector('#screen .classroom-content'));
         display('mirror').style.transform='translate('+s.geom.dx+'px,'+dy+'px) scale('+k+')';
         showBox();
       }
@@ -7577,6 +7643,9 @@ window.ELS_LEARNING_DATA=Object.freeze({
         if(s.mode==='live'&&s.copy?.defaultView){
           const a=s.src?.defaultView;
           if(a&&(a.innerWidth!==s.box.w||a.innerHeight!==s.box.h))schedule();
+        }
+        if(s.mode==='live'&&s.headingDate&&s.headingDate!==getEnglishBoardDate()){
+          s.headingDate=null;refreshAllDateBadges();schedule();
         }
         refreshTag();syncExtras();
       },250);
