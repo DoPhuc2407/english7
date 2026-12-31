@@ -7057,7 +7057,20 @@ window.ELS_LEARNING_DATA=Object.freeze({
     const {k,dx:x,dy:y}=s.geom,a=doc.defaultView;
     if(!a||!w||!h||!doc.getElementById('screen'))return null;
     const lens=s.lens||{x:0,y:0,z:1};
-    const id=[s.frameNo,w,h,k,x,y,a.scrollX,a.scrollY,lens.x,lens.y,lens.z,s.mode].join('/');
+    // Some lessons repaint unchanged content every few milliseconds. Advance the
+    // frame only when the lesson actually changes, so all chunks can arrive.
+    if(s.checkedFrame!==s.frameNo){
+      const fields=[...doc.querySelectorAll('input,select,textarea,details,[aria-pressed],[aria-selected],canvas,img')];
+      const content=JSON.stringify([s.frameActivity,doc.body.innerText,doc.body.scrollHeight,
+        fields.map(el=>[el.tagName,el.value,el.checked,el.open,el.className?.baseVal||el.className,
+          el.getAttribute('aria-pressed'),el.getAttribute('aria-selected'),el.getAttribute('src')?.length]),
+        [...doc.querySelectorAll('#screen [class]')].map(el=>el.getAttribute('class'))]);
+      if(content!==s.previewContent){
+        s.previewContent=content;s.previewNo=(s.previewNo||0)+1;
+      }
+      s.checkedFrame=s.frameNo;
+    }
+    const id=[s.previewNo,w,h,k,x,y,a.scrollX,a.scrollY,lens.x,lens.y,lens.z,s.mode].join('/');
     return {doc,w,h,k,x,y,lens,crop:s.visibleCrop,id};
   }
   function focusPhone(value){
@@ -7190,7 +7203,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function shield(message=''){
     if(!valid()){release();return;}
-    tvLens();clearPoint();s.mode='cover';clearPick();s.crop=null;s.laser=false;
+    tvLens();s.previewContent=null;clearPoint();s.mode='cover';clearPick();s.crop=null;s.laser=false;
     display('veil').hidden=false;display('surface').hidden=true;
     display('dot').hidden=true;display('clock').hidden=true;display('name').hidden=true;
     display('name').textContent='';
