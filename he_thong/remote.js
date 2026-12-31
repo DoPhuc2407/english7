@@ -42,10 +42,16 @@ async function session(secret,host){
 // No queued classroom commands across connections. A slow or lost link retires the QR.
 function connect(secret,host,handlers){
  let peer,conn,channel,closed=false,verified=false,previous=Date.now(),opened=false;
+ let phase='signal',since=Date.now();
  const expiry=Date.now()+120000,limit=Date.now()+90*60000;
+ const expired='Mã ghép đôi đã hết hạn. Hãy tạo mã mới trên laptop và quét lại.';
+ const signalling='Không liên lạc được với dịch vụ ghép đôi. Kiểm tra Internet trên cả hai máy, thử mạng khác rồi tạo mã QR mới.';
+ const direct='Chưa mở được đường truyền giữa hai máy. Thử cho laptop kết nối điểm phát Wi-Fi của điện thoại rồi tạo mã QR mới.';
+ const missing='Không tìm thấy laptop. Giữ cửa sổ ghép đôi trên laptop mở và quét mã mới bằng camera, sau đó mở trong Safari hoặc Chrome.';
+ function stage(name){phase=name;since=Date.now();handlers.progress?.(name)}
  let out=Promise.resolve(),input=Promise.resolve();
  const network='Mất kết nối. Laptop vẫn hoạt động. Hãy tạo mã mới trên laptop và quét lại.';
- const fail=()=>stop(network);
+ const fail=()=>stop(opened?network:phase==='link'?direct:signalling);
  function stop(reason){
    if(closed)return;
    closed=true;clearInterval(pulse);
@@ -62,8 +68,12 @@ function connect(secret,host,handlers){
  }
  const api={send,stop,confirm(){verified=true;previous=Date.now()},get active(){return !closed}};
  function wire(c){
+   if(!c)return stop(direct);
    if(closed||conn||c.serialization!=='json'){c.close();return}
    conn=c;
+   if(Date.now()>expiry)return stop(expired);
+   // Waiting for the teacher to scan is separate from negotiating a data channel.
+   stage('link');
    c.on('error',fail);c.on('close',fail);
    c.on('data',packet=>{
      input=input.then(async()=>{
@@ -76,16 +86,20 @@ function connect(secret,host,handlers){
        if(m.type!=='ping')await handlers.receive(m,api);
      }).catch(fail);
    });
-   c.on('open',()=>{
-     if(closed)return;
+   function onOpen(){
+     if(closed||opened)return;
+     if(Date.now()>expiry)return stop(expired);
      opened=true;previous=Date.now();handlers.ready(api);
-   });
+   }
+   c.on('open',onOpen);
+   if(c.open)onOpen();
  }
  const pulse=setInterval(()=>{
    const now=Date.now();
-   if(!verified&&now>expiry)return stop('Mã ghép đôi đã hết hạn. Hãy tạo mã mới.');
+   if(!verified&&now>expiry)return stop(expired);
    if(now>limit)return stop('Đã hết phiên 90 phút. Hãy ghép lại nếu cần.');
-   if(!opened&&now-previous>24000&&(!host||!peer?.open||conn))return stop('Chưa kết nối được. Thử cùng Wi-Fi, kiểm tra Internet rồi tạo mã mới.');
+   if(!opened&&phase==='signal'&&now-since>24000){if(!window.Peer)library=null;return stop(signalling)}
+   if(!opened&&phase==='link'&&now-since>30000)return stop(direct);
    if(opened&&now-previous>13000)return fail();
    if(opened)send({type:'ping'});
    handlers.tick?.(api,verified);
@@ -95,13 +109,18 @@ function connect(secret,host,handlers){
    await loadPeer();channel=await session(secret,host);
    if(closed)return;
    peer=new window.Peer(host?channel.id:'elsphone-'+hex(random(18)),{secure:true,debug:0});
-   peer.on('error',err=>{if(!opened)stop(err?.type==='peer-unavailable'?'Không tìm thấy laptop. Hãy quét mã mới.':'Không mở được kết nối. Kiểm tra Internet hoặc thử mạng khác.')});
-   peer.on('disconnected',()=>{if(!opened)fail()});
+   peer.on('error',err=>{
+     if(opened)return;
+     if(err?.type==='peer-unavailable')return stop(missing);
+     if(err?.type==='browser-incompatible')return stop('Hãy quét mã mới và mở bằng Chrome hoặc Safari trên điện thoại.');
+     stop(err?.type==='webrtc'?direct:signalling);
+   });
+   peer.on('disconnected',()=>{if(!opened)stop(signalling)});
    peer.on('connection',c=>{if(host)wire(c);else c.close()});
    peer.on('open',()=>{
      if(closed||conn)return;
-     if(host)handlers.show();
-     else wire(peer.connect(channel.id,{reliable:true,serialization:'json'}));
+     if(host){stage('waiting');handlers.show();return}
+     try{wire(peer.connect(channel.id,{reliable:true,serialization:'json'}))}catch{stop(direct)}
    });
  })().catch(e=>stop(e.message||network));
  return api;
@@ -167,6 +186,7 @@ function mount(host){
        panel('Quét bằng camera điện thoại','Mã dùng một lần, có hiệu lực 2 phút. Trên điện thoại, bấm Kết nối.',canvas,cancel);
        canvas.style.margin='auto';
      },
+     progress(name){if(name==='link')panel('Điện thoại đang kết nối','Giữ hai màn hình mở. Khi mã hiện ra, hãy so sánh bốn chữ số.',cancel)},
      ready(){panel('Đã nhận kết nối','Đang kiểm tra mã ghép đôi…',cancel)},
      tick(api,paired){
        if(!safe())return stop();
@@ -305,8 +325,10 @@ function phone(){
  label('explain','Chỉ kết nối nếu cô vừa quét mã từ laptop của mình.');
  by('join').onclick=()=>{
    hide('join',true);hide('disconnect',false);label('headline','Đang kết nối…');
+   label('explain','Đang liên hệ dịch vụ ghép đôi…');
    const code=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000);
    link=connect(secret,false,{
+     progress(name){if(name==='link')label('explain','Đang mở đường truyền tới laptop. Giữ trang này mở…')},
      ready(api){
        label('headline','Xác nhận trên laptop');label('explain','So sánh mã rồi bấm Đúng mã · Cho phép trên laptop.');label('pending',code);
        api.send({type:'hello',code});
