@@ -7040,17 +7040,52 @@ window.ELS_LEARNING_DATA=Object.freeze({
     closePanel();refreshTag();
     if(s.mode==='live'){clearPoint();showBox();schedule();}
   }
+  // Coordinates are relative to the actual audience viewport, including TV fitting and heading.
+  function tvLens(z=1,cx=.5,cy=.5){
+    if(!valid())return;
+    const el=display('surface');
+    z=Math.min(4,Math.max(1,z));
+    const edge=n=>Math.max(0,Math.min(1-1/z,n-.5/z));
+    s.lens=z>1?{z,x:edge(cx),y:edge(cy)}:null;
+    el.style.transformOrigin='0 0';
+    el.style.transform=s.lens?'scale('+z+') translate('+(-100*s.lens.x)+'%,'+(-100*s.lens.y)+'%)':'';
+    sizeUi();
+  }
+  function audienceFrame(){
+    if(!active()||!s.copy?.body||!s.geom||display('surface').hidden||s.mode==='cover'||!display('veil').hidden)return null;
+    const doc=s.copy,w=s.win.innerWidth,h=s.win.innerHeight;
+    const {k,dx:x,dy:y}=s.geom,a=doc.defaultView;
+    if(!a||!w||!h||!doc.getElementById('screen'))return null;
+    const lens=s.lens||{x:0,y:0,z:1};
+    const id=[s.frameNo,w,h,k,x,y,a.scrollX,a.scrollY,lens.x,lens.y,lens.z,s.mode].join('/');
+    return {doc,w,h,k,x,y,lens,crop:s.visibleCrop,id};
+  }
+  function focusPhone(value){
+    if(s.mode!=='live'||s.pick)return 'Chỉ chỉnh vùng khi đang chiếu bài.';
+    if(value?.reset===true){tvLens();scaleTV(0);return ''}
+    const f=audienceFrame();
+    if(!f||value?.id!==f.id)return 'Hình đã đổi. Chọn lại trên ảnh mới.';
+    const {x,y,z}=value;
+    if(![x,y,z].every(Number.isFinite)||x<0||y<0||x>1||y>1||z<1||z>4)return 'Hãy chọn trong khung hình.';
+    clearPoint();tvLens(z,x,y);controls();showBox();return '';
+  }
   function sizeUi(){
     if(!s)return;
     const busy=s.mode!=='live'||!!s.pick;
-    by('ep-minus').disabled=busy||(!s.crop&&s.mag===100);
-    by('ep-plus').disabled=busy||(!s.crop&&s.mag===200);
+    by('ep-minus').disabled=busy||(!s.lens&&!s.crop&&s.mag===100);
+    by('ep-plus').disabled=busy||(s.lens?s.lens.z>=4:!s.crop&&s.mag===200);
     by('ep-percent').disabled=busy;
-    put(by('ep-percent'),s.crop?'Đặt lại':'TV '+s.mag+'%');
+    put(by('ep-percent'),s.lens?'TV ×'+Number(s.lens.z.toFixed(1)):s.crop?'Đặt lại':'TV '+s.mag+'%');
     by('ep-fold').disabled=!!s.pick;
   }
   function scaleTV(direction){
     if(!valid()||s.mode!=='live'||s.pick)return;
+    if(s.lens){
+      if(direction){
+        const {x,y,z}=s.lens;tvLens(z+direction*.25,x+.5/z,y+.5/z);showBox();return;
+      }
+      tvLens();
+    }
     const n=s.crop?0:levels.indexOf(s.mag);
     s.mag=direction?levels[Math.max(0,Math.min(levels.length-1,n+direction))]:100;
     s.crop=s.visibleCrop=null;s.autoFit=true;
@@ -7059,13 +7094,13 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function showBox(){
     box.hidden=true;
-    if(!s||s.mode!=='live'||s.pick||!s.geom||!s.box||(!s.visibleCrop&&s.mag===100))return;
+    if(!s||s.mode!=='live'||s.pick||!s.geom||!s.box||(!s.lens&&!s.visibleCrop&&s.mag===100))return;
     const {k,dx}=s.geom;
     const act=s.geom.focus&&s.src.querySelector('#screen .classroom-content');
     const copy=act&&s.twins.get(act);
     const top=copy?act.getBoundingClientRect().top-copy.getBoundingClientRect().top:
       s.copy.defaultView.scrollY-s.src.defaultView.scrollY;
-    const v=s.visibleCrop||{x:-dx/k,y:top,w:s.win.innerWidth/k,h:s.win.innerHeight/k};
+    const v=s.lens?{x:(s.lens.x*s.win.innerWidth-dx)/k,y:top+(s.lens.y*s.win.innerHeight-s.geom.dy)/k,w:s.win.innerWidth/k/s.lens.z,h:s.win.innerHeight/k/s.lens.z}:s.visibleCrop||{x:-dx/k,y:top,w:s.win.innerWidth/k,h:s.win.innerHeight/k};
     const r=frame.getBoundingClientRect(),sx=r.width/frame.offsetWidth||1,sy=r.height/frame.offsetHeight||1;
     const x=Math.max(0,v.x),y=Math.max(0,v.y),w=Math.min(s.box.w,v.x+v.w)-x,h=Math.min(s.box.h,v.y+v.h)-y;
     if(!(w>2&&h>2))return;
@@ -7075,6 +7110,9 @@ window.ELS_LEARNING_DATA=Object.freeze({
   function panBy(x,y){
     if(!valid()||s.mode!=='live'||box.hidden)return;
     clearPoint();
+    if(s.lens){
+      const l=s.lens;tvLens(l.z,l.x+.5/l.z+x*s.geom.k/s.win.innerWidth,l.y+.5/l.z+y*s.geom.k/s.win.innerHeight);showBox();return;
+    }
     if(s.crop){
       const c=s.crop;
       c.x=Math.min(s.box.w-c.w,Math.max(0,c.x+x));c.y=Math.min(s.box.h-c.h,Math.max(0,c.y+y));
@@ -7152,7 +7190,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function shield(message=''){
     if(!valid()){release();return;}
-    clearPoint();s.mode='cover';clearPick();s.crop=null;s.laser=false;
+    tvLens();clearPoint();s.mode='cover';clearPick();s.crop=null;s.laser=false;
     display('veil').hidden=false;display('surface').hidden=true;
     display('dot').hidden=true;display('clock').hidden=true;display('name').hidden=true;
     display('name').textContent='';
@@ -7344,6 +7382,9 @@ window.ELS_LEARNING_DATA=Object.freeze({
     }
     try{
       const view=display('mirror'),to=view.contentDocument;
+      const activityKey=JSON.stringify([window.ELS_BRIDGE.getCurrent(),src.querySelector('#screen .subtabs > button.active,#screen .week11-tabs > button.active,#screen .subtabs > [aria-selected="true"],#screen .subtabs > [aria-pressed="true"]')?.textContent]);
+      if(s.lens&&s.frameActivity!==activityKey)tvLens();
+      s.frameActivity=activityKey;s.frameNo=(s.frameNo||0)+1;
       if(!to?.body)throw Error('display');
       const width=src.defaultView.innerWidth,height=src.defaultView.innerHeight;
       if(!(width&&height))throw Error('size');
@@ -7504,7 +7545,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(!s)return;
     const doc=getLessonDoc();if(doc===s.src)return;
     s.watch?.disconnect();s.listeners?.abort();
-    clearPoint();s.src=doc;s.crop=null;s.shift=0;s.pan=.5;box.hidden=true;
+    tvLens();clearPoint();s.src=doc;s.crop=null;s.shift=0;s.pan=.5;box.hidden=true;
     if(!doc?.body)return;
     const events=s.listeners=new AbortController();
     const on=(target,type,fn)=>target.addEventListener(type,fn,{capture:true,signal:events.signal});
@@ -7546,6 +7587,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   function zoom(){
     if(!valid()||s.mode!=='live')return;
+    if(s.lens)tvLens();
     if(s.pick||s.crop){clearPick();s.crop=null;s.visibleCrop=null;fit();controls();help('');return;}
     box.hidden=true;help('');
     const over=s.pick=D.createElement('div');over.id='ep-pick';over.title='Kéo khoanh vùng để phóng to. Nhấn Esc để hủy.';
@@ -7664,7 +7706,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
   by('ep-laser').onclick=()=>{if(!valid()||s.mode!=='live')return;s.laser=!s.laser;clearPoint();controls();};
   by('ep-fit').onclick=()=>{
     if(!valid()||s.mode!=='live'||s.pick||s.crop)return;
-    if(s.mag>100){scaleTV(0);return;}
+    if(s.lens||s.mag>100){scaleTV(0);return;}
     s.autoFit=!s.autoFit;controls();fit();
   };
   by('ep-zoom').onclick=zoom;
@@ -7712,7 +7754,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     return {unit:c.unit,lesson:c.lesson,title:list[idx]?.label,prev:list[idx-1]?.label,next:list[idx+1]?.label,
       stage:v?.stage>=0?v.stage:c.stage,tab:v?.tab??-1,tabs:v?.tabs.length||0,mode:s.mode,
       ready:!!v&&!s.pick&&!D.querySelector('dialog[open]')&&!v.doc.querySelector('dialog[open]'),
-      time:fmtTime(timerSec),running:!!timerId,zoom:!!s.crop||s.mag>100,
+      time:fmtTime(timerSec),running:!!timerId,zoom:!!s.lens||!!s.crop||s.mag>100,lens:s.lens||null,
       sounds:v?.sounds.length||0,playing:v?.sounds.some(a=>!a.paused)||false,
       answers:v?.answers.length||0,opened:v?.answers.filter(isOpen).length||0,
       questions:v?.questions.length||0,pick:picked?.token||'',number:picked?.number||0,
@@ -7777,6 +7819,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
     if(action==='cover'){shield('Đang che màn hình lớp.');return 'Đã che màn hình'}
     if(!info.ready)return 'Chờ mở bài hoặc đóng hộp thoại trên laptop.';
     const v=view();if(!v)return 'Bài đang chuyển.';
+    if(s.lens&&s.mode==='live'&&['stage','lesson','prev','next','locate','answer','hide'].includes(action))tvLens();
     const chosen=(items,i)=>Number.isInteger(i)&&i>=0?items[i]:null;
     const move=step=>{
       const target=v.tabs[v.tab+step];
@@ -7804,7 +7847,9 @@ window.ELS_LEARNING_DATA=Object.freeze({
         const w=v.doc.defaultView,step=Math.min(w.innerHeight,s.win.innerHeight/(s.geom?.k||1));
         w.scrollBy({top:(action==='up'?-1:1)*step*.65,behavior:'smooth'});break;
       }
+      case 'focusTV':return focusPhone(value);
       case 'zoom':{
+        if(s.lens){scaleTV(0);break}
         if(s.mode!=='live')return 'Chỉ phóng to khi đang chiếu.';
         if(s.crop){zoom();break}
         if(s.mag>100){scaleTV(0);break}
@@ -7856,7 +7901,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       default:return 'Lệnh không được hỗ trợ.';
     }
   }
-  const phone=window.ELS_REMOTE?.mount({active,owner,status:phoneStatus,execute:phoneAction,clear:()=>{picked=null}});
+  const phone=window.ELS_REMOTE?.mount({active,owner,audienceFrame,status:phoneStatus,execute:phoneAction,clear:()=>{picked=null}});
   // Both entries open the same teacher-only pairing panel. No connection until QR creation.
   const connect=D.createElement('button');
   connect.type='button';connect.id='ep-connect';connect.className='els-ttool';

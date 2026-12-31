@@ -24,6 +24,21 @@ section,details{margin:0 0 12px;padding:15px;border:1px solid #d9e6e2;border-rad
 #disconnect{margin-left:auto;min-height:37px;font-size:13px}#answers select,#question,#audio{width:100%}#question,#audio{margin-top:8px}
 #reply button,#part button{font-size:15px}#picker h2{margin-top:17px}select{max-width:100%}#network{color:#ccebe7}#network.off{color:#ffdbac}
 @media(max-width:370px){body{font-size:14px;padding-inline:8px}section,details{padding:12px}header{font-size:13px}h1{font-size:22px}#foot button{font-size:15px}}
+body:has(#pad:not([hidden])) header{padding-block:6px;font-size:14px}
+#hero{padding:10px 13px;margin-bottom:9px}
+#hero h1{font-size:19px;margin:6px 0}
+#hero select,#hero button,#watch button{min-height:41px;padding:7px}
+#hero .grid,#watch .grid{margin-top:6px}
+#watch{padding:11px 12px}
+#viewport{position:relative;margin:7px 0;background:#132b33;aspect-ratio:16/9;overflow:hidden;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#e0f6f4;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#viewport.interactive{touch-action:none;cursor:crosshair}
+#tvShot{display:block;width:100%;pointer-events:none}
+#selection{position:absolute;border:2px solid #08b494;box-shadow:0 0 0 1px #fff,0 0 0 2000px #051e3360;background:#6affd729;pointer-events:none}
+#hint{font-size:13px;text-align:center;margin:5px 0;color:#285655}
+#factor{color:#075d55;background:#dff4ed;border-radius:15px;padding:2px 10px;font-weight:700}
+.tools{display:grid;grid-template-columns:1fr 1fr 2fr 1fr;gap:7px}
+#watch .tools button:not(.primary){font-size:21px;line-height:1}
+@media(orientation:landscape) and (max-height:520px){#watch{display:grid;grid-template-columns:minmax(0,1fr) 190px;align-items:center;gap:6px}#viewport{grid-area:1/1/5/2}#watch .tools{grid-template-columns:1fr 1fr}#watch .grid{grid-template-columns:1fr 1fr}#watch .grid button{font-size:14px}#watch .primary{font-size:14px}body:has(#pad:not([hidden])){max-width:860px}}
 </style>
 </head><body data-remote="phone">
 <header><b>7</b> English Learning Studio <button id="disconnect" hidden>Ngắt</button></header>
@@ -34,7 +49,7 @@ section,details{margin:0 0 12px;padding:15px;border:1px solid #d9e6e2;border-rad
 <div id="pending"></div>
 <ol id="guide"><li>Mở một tiết trên laptop. Chọn <b>Diễn giả → Điện thoại → Tạo mã QR</b>.</li><li>Dùng camera điện thoại quét mã trên màn hình riêng của giáo viên. Mở liên kết rồi bấm <b>Kết nối</b>.</li><li>So sánh bốn số trên hai máy. Bấm <b>Đúng mã · Cho phép</b> trên laptop.</li></ol>
 <button class="primary wide" id="join" hidden>Kết nối</button>
-<p class="small">Hai máy cần Internet để ghép đôi qua PeerJS. Nên dùng cùng Wi-Fi. Học sinh không cần điện thoại.</p>
+<p class="small">Sau khi xác nhận, điện thoại sẽ nhận ảnh thu nhỏ của bài đang chiếu. Giữ kín mã QR.</p>
 </section>
 <main id="pad" hidden>
 <section id="hero">
@@ -44,9 +59,18 @@ section,details{margin:0 0 12px;padding:15px;border:1px solid #d9e6e2;border-rad
 <div class="row"><small id="tab"></small><small id="classMode"></small></div>
 <div class="grid"><button id="live">Chiếu bài</button><button id="cover" class="warm">Che màn hình</button></div>
 </section>
+<section id="watch" hidden>
+<div class="row"><strong>Màn hình lớp</strong><small id="factor">Vừa TV</small></div>
+<div id="viewport" aria-label="Chạm để phóng hoặc kéo khoanh vùng">
+<img id="tvShot" draggable="false" hidden alt="Bài học trên TV">
+<div id="selection" hidden></div><span id="waiting">Đang lấy hình…</span>
+</div>
+<div id="hint" class="small">Chạm để phóng · Kéo để khoanh vùng</div>
+<div class="tools"><button id="less" aria-label="Thu nhỏ">−</button><button id="moreZoom" aria-label="Phóng to">＋</button><button class="primary" id="fitTV">Vừa TV</button><button id="reloadFrame" aria-label="Lấy lại hình">↻</button></div>
+<div class="grid"><button data-cmd="up">↑ Cuộn</button><button data-cmd="down">↓ Cuộn</button></div>
+</section>
 <section>
-<h2>Trên màn hình</h2>
-<div class="grid three"><button data-cmd="up">↑ Cuộn</button><button data-cmd="down">↓ Cuộn</button><button id="zoom" data-cmd="zoom">Phóng to</button></div>
+<button id="zoom" data-cmd="zoom">Phóng to</button>
 <select id="audio" aria-label="Chọn audio"></select>
 <div class="grid"><button class="cool" id="play">▶ Phát audio</button><button data-cmd="pause">Ⅱ Tạm dừng</button></div>
 </section>
@@ -74,4 +98,4 @@ section,details{margin:0 0 12px;padding:15px;border:1px solid #d9e6e2;border-rad
 <div class="grid"><button id="before">Tiết trước</button><button id="after">Tiết sau</button></div></details>
 <div id="foot"><output id="notice" aria-live="polite"></output><div class="grid"><button id="previous" data-cmd="prev">← Hoạt động</button><button id="forward" class="primary" data-cmd="next">Hoạt động →</button></div></div>
 </main>
-<script src="remote.js"></script></body></html>
+<script src="remote.js?v=163tv1"></script></body></html>
