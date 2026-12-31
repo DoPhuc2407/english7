@@ -1,5 +1,5 @@
 /* English Learning Studio 7 · v16.3. WebRTC is only started by an explicit pairing action.
-   The 256-bit key stays in the QR fragment. Only an opaque peer ID is used for signalling.
+   The 256-bit key stays in the QR fragment. Only an opaque channel ID is shared with the selected transport.
    Packets carry typed commands, public lesson labels and indexes, never names or class records. */
 (()=>{
 'use strict';
@@ -40,18 +40,20 @@ async function session(secret,host){
  }};
 }
 // No queued classroom commands across connections. A slow or lost link retires the QR.
-function connect(secret,host,handlers){
+function connect(secret,host,handlers,relay=false){
  let peer,conn,channel,closed=false,verified=false,previous=Date.now(),opened=false;
  let phase='signal',since=Date.now();
  const expiry=Date.now()+120000,limit=Date.now()+90*60000;
  const expired='Mã ghép đôi đã hết hạn. Hãy tạo mã mới trên laptop và quét lại.';
  const signalling='Không liên lạc được với dịch vụ ghép đôi. Kiểm tra Internet trên cả hai máy, thử mạng khác rồi tạo mã QR mới.';
- const direct='Chưa mở được đường truyền giữa hai máy. Thử cho laptop kết nối điểm phát Wi-Fi của điện thoại rồi tạo mã QR mới.';
+ const direct='Chưa mở được đường truyền trực tiếp. Chọn QR dự phòng · 5G trên laptop và quét mã mới.';
+ const relayError='Không mở được kênh dự phòng. Kiểm tra Internet trên cả hai máy rồi tạo mã mới hoặc thử kết nối trực tiếp.';
+ const relayLost='Mất liên lạc với thiết bị kia. Giữ cả hai trang mở và tạo QR dự phòng mới trên laptop.';
  const missing='Không tìm thấy laptop. Giữ cửa sổ ghép đôi trên laptop mở và quét mã mới bằng camera, sau đó mở trong Safari hoặc Chrome.';
  function stage(name){phase=name;since=Date.now();handlers.progress?.(name)}
  let out=Promise.resolve(),input=Promise.resolve();
  const network='Mất kết nối. Laptop vẫn hoạt động. Hãy tạo mã mới trên laptop và quét lại.';
- const fail=()=>stop(opened?network:phase==='link'?direct:signalling);
+ const fail=()=>stop(relay?(opened?relayLost:relayError):opened?network:phase==='link'?direct:signalling);
  function stop(reason){
    if(closed)return;
    closed=true;clearInterval(pulse);
@@ -67,6 +69,46 @@ function connect(secret,host,handlers){
    }).catch(fail);
  }
  const api={send,stop,confirm(){verified=true;previous=Date.now()},get active(){return !closed}};
+ function receive(packet){
+   input=input.then(async()=>{
+     if(closed)return;
+     const m=await channel.open(packet);
+     if(closed)return;
+     if(!verified&&Date.now()>expiry)return stop(expired);
+     if(Date.now()>limit)return stop('Đã hết phiên 90 phút. Hãy ghép lại nếu cần.');
+     previous=Date.now();
+     if(m.type==='bye')return stop('Thiết bị kia đã ngắt kết nối.');
+     if(relay&&host&&!opened){
+       if(m.type!=='hello')return;
+       opened=true;
+     }
+     if(m.type!=='ping')await handlers.receive(m,api);
+   }).catch(fail);
+ }
+ // Opt-in transport. The QR fragment is never part of the socket URL.
+ // Only the encrypted payload goes on the wire. Never queue commands for reconnection.
+ function openRelay(){
+   const socket=new window.WebSocket('wss://router.metapage.io/'+channel.id);
+   conn={
+     get open(){return socket.readyState===1},
+     send(packet){
+       if(socket.bufferedAmount>65536)return fail();
+       socket.send('E7.'+packet);
+     },
+     close(){socket.close()}
+   };
+   socket.onerror=socket.onclose=fail;
+   socket.onmessage=e=>{
+     if(closed||typeof e.data!=='string'||!e.data.startsWith('E7.')||e.data.length>16387)return;
+     receive(e.data.slice(3));
+   };
+   socket.onopen=()=>{
+     if(closed)return;
+     if(Date.now()>expiry)return stop(expired);
+     if(host){stage('waiting');handlers.show();return}
+     opened=true;previous=Date.now();handlers.ready(api);
+   };
+ }
  function wire(c){
    if(!c)return stop(direct);
    if(closed||conn||c.serialization!=='json'){c.close();return}
@@ -75,17 +117,7 @@ function connect(secret,host,handlers){
    // Waiting for the teacher to scan is separate from negotiating a data channel.
    stage('link');
    c.on('error',fail);c.on('close',fail);
-   c.on('data',packet=>{
-     input=input.then(async()=>{
-       if(closed)return;
-       const m=await channel.open(packet);
-       if(closed)return;
-       if(!verified&&Date.now()>expiry)return stop('Mã đã hết hạn. Hãy tạo mã mới.');
-       previous=Date.now();
-       if(m.type==='bye')return stop('Thiết bị kia đã ngắt kết nối.');
-       if(m.type!=='ping')await handlers.receive(m,api);
-     }).catch(fail);
-   });
+   c.on('data',receive);
    function onOpen(){
      if(closed||opened)return;
      if(Date.now()>expiry)return stop(expired);
@@ -98,6 +130,7 @@ function connect(secret,host,handlers){
    const now=Date.now();
    if(!verified&&now>expiry)return stop(expired);
    if(now>limit)return stop('Đã hết phiên 90 phút. Hãy ghép lại nếu cần.');
+   if(relay&&!opened&&phase==='signal'&&now-since>15000)return stop(relayError);
    if(!opened&&phase==='signal'&&now-since>24000){if(!window.Peer)library=null;return stop(signalling)}
    if(!opened&&phase==='link'&&now-since>30000)return stop(direct);
    if(opened&&now-previous>13000)return fail();
@@ -106,6 +139,12 @@ function connect(secret,host,handlers){
  },1600);
  window.addEventListener('pagehide',fail);
  (async()=>{
+   if(relay){
+     if(!window.isSecureContext||!crypto.subtle||!window.WebSocket)return stop('Mở Hub 7 trên trang HTTPS bằng Chrome hoặc Safari.');
+     channel=await session(secret,host);
+     if(!closed)openRelay();
+     return;
+   }
    await loadPeer();channel=await session(secret,host);
    if(closed)return;
    peer=new window.Peer(host?channel.id:'elsphone-'+hex(random(18)),{secure:true,debug:0});
@@ -122,7 +161,7 @@ function connect(secret,host,handlers){
      if(host){stage('waiting');handlers.show();return}
      try{wire(peer.connect(channel.id,{reliable:true,serialization:'json'}))}catch{stop(direct)}
    });
- })().catch(e=>stop(e.message||network));
+ })().catch(e=>stop(relay?relayError:(e.message||network)));
  return api;
 }
 const replies=['Đúng','Chưa đầy đủ','Chưa đúng','Chưa trả lời'];
@@ -147,7 +186,7 @@ function mount(host){
    dialog.addEventListener('cancel',e=>{e.preventDefault();if(link&&!link.paired)stop();else close()});
    dialog.showModal();
    if(link?.paired)return panel('Điện thoại đang điều khiển','Cô có thể ngắt ngay ở đây. Kết thúc chiếu cũng sẽ ngắt kết nối.',button('Tiếp tục dạy',close),button('Ngắt kết nối',()=>stop()));
-   panel('Điều khiển bằng điện thoại','Chỉ mở mã trên laptop riêng. Tránh chế độ Nhân đôi. Hai máy cần Internet để ghép đôi qua PeerJS. Thông tin kết nối mạng được dùng để thiết lập WebRTC. Danh sách lớp và tên học sinh ở lại laptop.',button('Tạo mã QR',pair,'primary'),button('Đóng',close));
+   panel('Điều khiển bằng điện thoại','Chỉ hiện mã trên laptop riêng. Tạo mã QR để nối trực tiếp qua PeerJS (WebRTC). Nếu dùng 5G hoặc kết nối bị kẹt, chọn QR dự phòng. Cả hai máy cần Internet.',button('Tạo mã QR',()=>pair(false),'primary'),backup(),button('Đóng',close));
  }
  function panel(title,text,...items){
    if(!dialog)return;
@@ -156,7 +195,14 @@ function mount(host){
    for(const el of items)el.style.margin='5px';
    dialog.replaceChildren(h,p,...items);
  }
- function pair(){
+ function backup(){
+   return button('QR dự phòng · 5G',()=>{
+     if(!host.active()||link)return;
+     panel('Kết nối dự phòng','Dùng khi hai máy khó kết nối trực tiếp. Dịch vụ công cộng Metapage nhận địa chỉ IP và chuyển tiếp các gói đã mã hoá. Tên học sinh và sổ lớp ở lại laptop. Giữ kín mã QR, chỉ quét trên một điện thoại.',
+       button('Tạo QR dự phòng',()=>pair(true),'primary'),button('Đóng',close));
+   });
+ }
+ function pair(relay){
    if(!host.active()||link)return;
    if(!window.crypto?.getRandomValues)return panel('Cần kết nối an toàn','Mở trang giáo viên trên website chính thức.',button('Đóng',close));
    if(window.screen.isExtended===false&&!confirm('Máy chưa nhận diện màn hình mở rộng. Chỉ tiếp tục nếu học sinh không thấy màn hình laptop.'))return;
@@ -182,8 +228,8 @@ function mount(host){
        if(!safe())return stop();
        const canvas=D.createElement('canvas');
        canvas.style.cssText='display:block;background:white;padding:10px;width:min(280px,70vw);max-width:100%;height:auto;margin:auto';
-       window.ELS_DRAW_QR(canvas,base+'#'+secret,360);
-       panel('Quét bằng camera điện thoại','Mã dùng một lần, có hiệu lực 2 phút. Trên điện thoại, bấm Kết nối.',canvas,cancel);
+       window.ELS_DRAW_QR(canvas,base+(relay?'#r.':'#')+secret,360);
+       panel(relay?'QR dự phòng · 5G':'Quét bằng camera điện thoại','Mã dùng một lần, có hiệu lực 2 phút. Trên điện thoại, bấm Kết nối.',canvas,cancel);
        canvas.style.margin='auto';
      },
      progress(name){if(name==='link')panel('Điện thoại đang kết nối','Giữ hai màn hình mở. Khi mã hiện ra, hãy so sánh bốn chữ số.',cancel)},
@@ -209,7 +255,7 @@ function mount(host){
        const now=Date.now();
        let note='Bài đã thay đổi. Kiểm tra lại rồi bấm lại.';
        const info=host.status(),rev=JSON.stringify([info.unit,info.lesson,info.stage,info.tab,info.pick,info.mode,info.ready]);
-       if(m.action==='cover'||(rev===snapshot&&ticket&&((m.ticket===ticket&&now-stamp<7500)||(m.ticket===previousTicket&&previousTicket&&now<oldUntil)))){
+       if((!relay&&m.action==='cover')||(rev===snapshot&&ticket&&((m.ticket===ticket&&now-stamp<7500)||(m.ticket===previousTicket&&previousTicket&&now<oldUntil)))){
          try{note=await host.execute(m.action,m.value,info)||''}catch{note='Không thực hiện được. Kiểm tra trên laptop.'}
        }
        paused=false;
@@ -219,15 +265,17 @@ function mount(host){
        const paired=link?.paired;
        link=null;trigger.textContent='Điện thoại';host.clear();
        if(!host.active()||paired||!dialog){close();if(host.active())window.ELS_TOAST(message,'info',3800);return}
-       panel('Ghép đôi đã dừng',message,button('Tạo mã mới',pair,'primary'),button('Đóng',close));
+       panel('Ghép đôi đã dừng',message,button('Tạo mã mới',()=>pair(false),'primary'),backup(),button('Đóng',close));
      }
-   });
+   },relay);
  }
  return {stop};
 }
 function phone(){
- let secret=location.hash.slice(1),link,info,ticket='',n=0,pending=0,last=0,noteTimer;
+ let secret=location.hash.slice(1),link,info,ticket='',n=0,pending=0,sentAt=0,last=0,noteTimer;
+ const relay=secret.startsWith('r.');
  if(secret)history.replaceState(null,'',location.pathname);
+ if(relay)secret=secret.slice(2);
  const label=(k,v)=>by(k).textContent=v;
  const hide=(k,v)=>by(k).hidden=v;
  const cmd=(name,value)=>{
@@ -235,7 +283,7 @@ function phone(){
    if(pending&&name!=='cover')return notify('Đang chờ laptop…');
    if(Date.now()-last>5200)return notify('Chờ kết nối lại. Lệnh chưa gửi.');
    if(!info.ready&&name!=='cover')return notify('Chờ mở bài hoặc đóng hộp thoại trên laptop.');
-   pending=++n;link.send({type:'cmd',id:n,ticket,action:name,value});
+   pending=++n;sentAt=Date.now();link.send({type:'cmd',id:n,ticket,action:name,value});
  };
  function notify(t){
    clearTimeout(noteTimer);label('notice',t);
@@ -312,8 +360,9 @@ function phone(){
  }
  function signal(){
    if(!info)return;
+   if(relay&&pending&&Date.now()-sentAt>8500)return link.stop('Laptop chưa xác nhận lệnh. Kiểm tra trên laptop trước khi ghép lại và thao tác tiếp.');
    const stale=Date.now()-last>5200;
-   label('network',stale?'Đang mất tín hiệu':pending?'Đang gửi…':info.ready?'Đã kết nối':'Chờ laptop');
+   label('network',stale?'Đang mất tín hiệu':pending?'Đang gửi…':info.ready?(relay?'Đã nối · Dự phòng':'Đã kết nối'):'Chờ laptop');
    by('network').classList.toggle('off',stale);
  }
  by('disconnect').onclick=()=>link?.stop();
@@ -322,10 +371,11 @@ function phone(){
    return;
  }
  hide('guide',true);hide('join',false);
- label('explain','Chỉ kết nối nếu cô vừa quét mã từ laptop của mình.');
+ if(relay)label('headline','Kết nối dự phòng · 5G');
+ label('explain',relay?'Chỉ tiếp tục nếu cô vừa chọn QR dự phòng trên laptop. Metapage chuyển tiếp các gói đã mã hoá và nhận địa chỉ IP.':'Chỉ kết nối nếu cô vừa quét mã từ laptop của mình.');
  by('join').onclick=()=>{
    hide('join',true);hide('disconnect',false);label('headline','Đang kết nối…');
-   label('explain','Đang liên hệ dịch vụ ghép đôi…');
+   label('explain',relay?'Đang mở kênh dự phòng…':'Đang liên hệ dịch vụ ghép đôi…');
    const code=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000);
    link=connect(secret,false,{
      progress(name){if(name==='link')label('explain','Đang mở đường truyền tới laptop. Giữ trang này mở…')},
@@ -340,7 +390,7 @@ function phone(){
        label('headline','Đã ngắt kết nối');label('pending','');label('explain',reason);
        window.scrollTo(0,0);
      }
-   });
+   },relay);
  };
 }
 if(D.body.dataset.remote==='phone')phone();
