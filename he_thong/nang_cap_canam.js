@@ -6881,7 +6881,11 @@ window.ELS_LEARNING_DATA=Object.freeze({
     body.learning #classroom #ep-size button{border:none!important;min-height:28px!important;padding:4px 7px!important;font-variant-numeric:tabular-nums}
     #ep-size #ep-percent{color:#155f57}
     #ep-size #ep-percent:not(:disabled):hover{background:#dbf4e9}
-    #ep-tools #ep-phone{order:1}#ep-tools #ep-more{order:2}#ep-tools #ep-fold{order:3}
+    #classroom #ep-connect,#classroom #ep-tools #ep-phone{background:#e9e5ff!important;border:1px solid #b7a9e7!important;color:#493488!important}
+    #classroom #ep-connect:before,#ep-tools #ep-phone:before{content:"";display:inline-block;width:7px;height:12px;border:1.6px solid currentColor;border-bottom-width:3px;border-radius:3px;vertical-align:-.17em;margin-right:5px}
+    #classroom[data-ep] #ep-connect{display:none!important}
+    #ep-tools #ep-phone{order:-4}
+    #ep-tools #ep-more{order:2}#ep-tools #ep-fold{order:3}
     #ep-tools #ep-gap{flex:1 1 16px;min-width:0}
     #ep-panel{position:fixed;z-index:2147483642;display:grid;grid-template-columns:1fr;gap:3px;overflow:auto;overscroll-behavior:contain;max-width:min(310px,96vw);padding:7px;border:1px solid #b7d8cf;background:#fffefa;box-shadow:0 8px 26px #143e3830;border-radius:13px}
     #ep-panel button{border:none;background:transparent;color:#164f49;cursor:pointer;text-align:left;font:600 14px/1.3 system-ui;padding:8px 12px;border-radius:8px;min-height:32px}
@@ -6902,8 +6906,9 @@ window.ELS_LEARNING_DATA=Object.freeze({
       #classroom[data-ep] #els-btn-board{display:none!important}
     }
     @media(max-width:680px){
-      #classroom[data-ep] #els-btn-timer,#classroom[data-ep] #tc-review,#classroom[data-ep] #els-btn-more-tools,#classroom[data-ep] #ep-tools #ep-quick,#ep-tools #ep-phone,#ep-tools #ep-state{display:none!important}
+      #classroom[data-ep] #els-btn-timer,#classroom[data-ep] #tc-review,#classroom[data-ep] #els-btn-more-tools,#classroom[data-ep] #ep-tools #ep-quick,#ep-tools #ep-state{display:none!important}
       #classroom #ep-tools{gap:3px;padding:3px}
+      #ep-tools #ep-more{order:-3}
       #classroom[data-ep=mini] #ep-class{display:none}
     }
     @media(max-width:440px){#ep-tools #ep-freeze{display:none}}
@@ -7012,7 +7017,8 @@ window.ELS_LEARNING_DATA=Object.freeze({
       action.onclick=()=>{closePanel();press(id);};
       panel.append(action);
     };
-    add('ep-freeze');add('ep-fit');add('ep-zoom');add('ep-phone');
+    add('ep-phone',null,true);
+    add('ep-freeze');add('ep-fit');add('ep-zoom');
     add('els-btn-picker','Gọi tên');add('els-btn-timer');add('tc-review');add('els-btn-board');
     add('direct-quiz','Kiểm tra cuối tiết',true);add('els-hub-lesson','Learning Hub',true);
     add('els-btn-more-tools','Tiện ích');add('ep-move',null,true);
@@ -7218,18 +7224,18 @@ window.ELS_LEARNING_DATA=Object.freeze({
   }
   const headingCSS=`
     #screen .ep-copybook{display:none!important;box-sizing:border-box;position:static!important;
-      padding:.34em .25em;margin:0;background:#edf8f4;border:1px solid #c3e5db;border-radius:12px;
-      color:#153f48;text-align:center;overflow-wrap:anywhere;line-height:1.22;
+      padding:.08em .25em;margin:0;gap:0;background:#edf8f4;border:1px solid #c3e5db;border-radius:12px;
+      color:#153f48;text-align:center;overflow-wrap:anywhere;line-height:1.04;
       font-family:"Segoe UI",Arial,sans-serif;font-weight:650;letter-spacing:normal;text-transform:none}
-    #screen .ep-copybook>div{margin:0;padding:0;font:inherit;color:inherit}
+    #screen .ep-copybook>div{margin:0!important;padding:0!important;min-height:0;font:inherit;color:inherit}
     #screen .ep-copybook>div:first-child{font-size:.84em;color:#246358}
-    #screen .ep-copybook>div:nth-child(2){font-size:1.19em;color:#0a655e;font-weight:800;line-height:1.32}
+    #screen .ep-copybook>div:nth-child(2){font-size:1.19em;color:#0a655e;font-weight:800;line-height:1.02}
     html[data-ep-activity] body #screen .classroom-content>.ep-copybook{display:block!important}
     html:not([data-ep-activity]) #screen .ep-heading-host{position:relative!important}
     html:not([data-ep-activity]) #screen .ep-heading-host>:not(.ep-copybook){visibility:hidden!important}
     html:not([data-ep-activity]) #screen .ep-heading-host>.ep-copybook{
       display:flex!important;position:absolute!important;inset:0;flex-direction:column;justify-content:center;
-      padding:0 3px;line-height:1.14}
+      padding:0 3px;line-height:1.04}
   `;
   function sizeHeading(focus,activity){
     const head=s.copy.querySelector(focus?'.classroom-content>.ep-copybook':'.ep-heading-host>.ep-copybook');
@@ -7596,7 +7602,7 @@ window.ELS_LEARNING_DATA=Object.freeze({
       out.open();out.write(audiencePage);out.close();
       const current=s={win,out,mag:100,pan:.5,shift:0,autoFit:true,mode:'cover',events:new AbortController(),src:null,laser:false};
       const options={signal:s.events.signal};
-      start.setAttribute('aria-pressed','true');bar.hidden=false;
+      start.setAttribute('aria-pressed','true');bar.hidden=false;bar.scrollLeft=0;
       fold(window.innerHeight<520);
       D.addEventListener('pointerdown',ev=>{
         if(!panel.hidden&&!panel.contains(ev.target)&&!by('ep-more').contains(ev.target))closePanel();
@@ -7851,6 +7857,29 @@ window.ELS_LEARNING_DATA=Object.freeze({
     }
   }
   const phone=window.ELS_REMOTE?.mount({active,owner,status:phoneStatus,execute:phoneAction,clear:()=>{picked=null}});
+  // Both entries open the same teacher-only pairing panel. No connection until QR creation.
+  const connect=D.createElement('button');
+  connect.type='button';connect.id='ep-connect';connect.className='els-ttool';
+  connect.textContent='Điện thoại';connect.title='Mở Diễn giả và kết nối điện thoại';
+  connect.setAttribute('aria-haspopup','dialog');
+  start.after(connect);
+  const missingRemote=()=>window.ELS_TOAST('Chưa tải được điều khiển điện thoại. Kiểm tra mạng rồi tải lại trang bằng Ctrl + F5.','warn',6000);
+  if(!by('ep-phone')){
+    const fallback=D.createElement('button');
+    fallback.type='button';fallback.id='ep-phone';fallback.textContent='Điện thoại';
+    fallback.onclick=missingRemote;bar.prepend(fallback);
+  }
+  const phoneButton=by('ep-phone');
+  phoneButton.title='Kết nối điện thoại bằng mã QR hoặc ngắt điều khiển';
+  phoneButton.setAttribute('aria-haspopup','dialog');
+  connect.onclick=()=>{
+    if(!evalTeacher()||room.hidden||!window.ELS_BRIDGE?.getCurrent())return;
+    if(!phone)return missingRemote();
+    if(!valid())launch();
+    if(!active())return;
+    window.focus?.();
+    press('ep-phone');
+  };
   classroomDisplayName=showName;
   const version=[...D.querySelectorAll('button.brand span')].find(n=>n.textContent.includes('GIÁO VIÊN · v16.0'));
   if(version)version.textContent='GIÁO VIÊN · v16.3';
